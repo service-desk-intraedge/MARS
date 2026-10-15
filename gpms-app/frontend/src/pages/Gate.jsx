@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, LogIn, LogOut, ScanLine, Undo2, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, LogIn, LogOut, ScanLine, Undo2, XCircle, Camera } from 'lucide-react'
 import { api, useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { GATE_STATUS_LABELS } from '../constants.js'
 import { Badge, Button, Card, Field, Input, Loading, PageHeader, Table, fmtDate, fmtDateTime, inr } from '../components/ui.jsx'
+import { CameraCapture, ImagePreviewModal } from '../components/CameraCapture.jsx'
 
 // Security verification: look up a pass (typed or scanned from its QR), confirm it is approved,
 // verify the seal number for sealed outward loads, then record the movement.
@@ -14,13 +15,16 @@ export default function Gate() {
   const [p, setP] = useState(null)
   const [seal, setSeal] = useState('')
   const [note, setNote] = useState('')
+  const [photo, setPhoto] = useState('')
   const [sealError, setSealError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [previewPhoto, setPreviewPhoto] = useState(null)
   const awaiting = useApi('/gate-passes?gateStatus=AwaitingGate,Exited&status=Approved&limit=200')
 
   const open = async (term) => {
     setSeal('')
     setNote('')
+    setPhoto('')
     setSealError('')
     try {
       setP(await api.get(`/gate-passes/lookup?q=${encodeURIComponent(term)}`))
@@ -34,8 +38,9 @@ export default function Gate() {
     setBusy(true)
     setSealError('')
     try {
-      const updated = await api.post(`/gate-passes/${p.id}/gate`, { action, sealNo: seal || undefined, remarks: note || undefined })
+      const updated = await api.post(`/gate-passes/${p.id}/gate`, { action, sealNo: seal || undefined, remarks: note || undefined, photo: photo || undefined })
       setP(updated)
+      setPhoto('')
       toast(`${updated.passNo}: ${GATE_STATUS_LABELS[updated.gateStatus]} recorded`)
       awaiting.reload()
     } catch (err) {
@@ -92,6 +97,20 @@ export default function Gate() {
                 <dt className="text-slate-500">Value amount</dt><dd>{inr(p.items.reduce((acc, i) => acc + Number(i.approxValue || 0), 0))}</dd>
                 {p.type === 'RGP' && (<><dt className="text-slate-500">Expected return</dt><dd>{fmtDate(p.revisedReturnDate || p.expectedReturnDate)}</dd></>)}
                 <dt className="text-slate-500">Gate status</dt><dd><Badge tone="neutral">{GATE_STATUS_LABELS[p.gateStatus]}</Badge></dd>
+                {p.gatePhoto && (
+                  <>
+                    <dt className="text-slate-500">Gate Photo</dt>
+                    <dd>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewPhoto({ src: p.gatePhoto, title: `Gate Verification Photo: ${p.passNo}` })}
+                        className="text-xs font-semibold text-brand-600 hover:underline inline-flex items-center gap-1"
+                      >
+                        <Camera size={14} /> View Captured Photo
+                      </button>
+                    </dd>
+                  </>
+                )}
               </dl>
               <Link to={`/pass/${p.id}`} className="mt-2 inline-block text-xs text-brand-600 hover:underline">View full pass →</Link>
 
@@ -104,7 +123,16 @@ export default function Gate() {
                     <div className="flex gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800" role="alert"><AlertTriangle size={18} className="shrink-0" /> {sealError}. Approvers have been alerted.</div>
                   )}
                   <Field label="Security remarks"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-                  <div className="flex flex-wrap gap-2">
+                  
+                  <div className="pt-2">
+                    <CameraCapture
+                      label="Gate Vehicle / Consignment Snapshot"
+                      value={photo}
+                      onChange={setPhoto}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-2">
                     {p.direction === 'Outward' && p.gateStatus === 'AwaitingGate' && <Button icon={LogOut} disabled={busy || (p.sealNo && !seal)} onClick={() => record('exit')}>Allow Exit</Button>}
                     {p.direction === 'Inward' && p.gateStatus === 'AwaitingGate' && <Button icon={LogIn} disabled={busy} onClick={() => record('enter')}>Allow Entry</Button>}
                     {p.type === 'RGP' && p.gateStatus === 'Exited' && <Button tone="success" icon={Undo2} disabled={busy} onClick={() => record('return')}>Mark Returned (Inward)</Button>}
@@ -159,6 +187,13 @@ export default function Gate() {
           )}
         </Card>
       </div>
+      {previewPhoto && (
+        <ImagePreviewModal
+          src={previewPhoto.src}
+          title={previewPhoto.title}
+          onClose={() => setPreviewPhoto(null)}
+        />
+      )}
     </>
   )
 }

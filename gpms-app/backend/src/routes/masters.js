@@ -16,7 +16,7 @@ const date = z.iso.date().optional().nullable()
 const MASTERS = {
   materials: {
     table: 'materials',
-    schema: z.object({ code, description: name, hsnCode: optText(20), uom: z.enum(['Nos', 'Kg', 'Ltr', 'Mtr', 'Set']), category: z.enum(['Raw Material', 'Packaging', 'Finished Goods', 'Scrap', 'Spares']), defaultRate: z.coerce.number().min(0).optional().nullable() }),
+    schema: z.object({ code, description: optText(250), hsnCode: optText(20), uom: z.enum(['Nos', 'Kg', 'Ltr', 'Mtr', 'Set']), category: z.enum(['Raw Material', 'Packaging', 'Finished Goods', 'Scrap', 'Spares']), defaultRate: z.coerce.number().min(0).optional().nullable() }),
     columns: { code: 'code', description: 'description', hsnCode: 'hsn_code', uom: 'uom_code', category: 'category', defaultRate: 'default_rate' },
     order: 'code',
   },
@@ -31,8 +31,15 @@ const MASTERS = {
       phone: optText(30),
       email: z.email().optional().nullable().or(z.literal('').transform(() => null)),
       vendorType: z.enum(['Supplier', 'Transporter', 'Logistics']),
+      gstinList: z.array(z.object({
+        gstin: z.string().trim().toUpperCase().regex(GSTIN_RE, 'Invalid GSTIN format'),
+        state: optText(50),
+        address: optText(300),
+        contactPerson: optText(100),
+        phone: optText(30),
+      })).optional().default([]),
     }),
-    columns: { code: 'code', name: 'name', gstin: 'gstin', address: 'address', contactPerson: 'contact_person', phone: 'phone', email: 'email', vendorType: 'vendor_type' },
+    columns: { code: 'code', name: 'name', gstin: 'gstin', address: 'address', contactPerson: 'contact_person', phone: 'phone', email: 'email', vendorType: 'vendor_type', gstinList: 'gstin_list' },
     order: 'name',
   },
   contractors: {
@@ -86,9 +93,10 @@ router.post('/:kind', async (req, res) => {
   const cfg = cfgFor(req.params.kind)
   const d = parse(cfg.schema, req.body)
   const cols = Object.keys(cfg.columns)
+  const serializeVal = (v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : (v ?? null))
   const { rows } = await query(
     `INSERT INTO ${cfg.table} (${cols.map((k) => cfg.columns[k]).join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
-    cols.map((k) => d[k] ?? null),
+    cols.map((k) => serializeVal(d[k])),
   )
   res.status(201).json(toApi(cfg, await one(`SELECT t.* ${cfg.extraSelect || ''} FROM ${cfg.table} t WHERE id = $1`, [rows[0].id])))
 })
@@ -99,9 +107,10 @@ router.put('/:kind/:id', async (req, res) => {
   const id = idParam(req.params.id)
   const d = parse(cfg.schema, req.body)
   const cols = Object.keys(cfg.columns)
+  const serializeVal = (v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : (v ?? null))
   const { rowCount } = await query(
     `UPDATE ${cfg.table} SET ${cols.map((k, i) => `${cfg.columns[k]} = $${i + 1}`).join(', ')}, updated_at = now() WHERE id = $${cols.length + 1}`,
-    [...cols.map((k) => d[k] ?? null), id],
+    [...cols.map((k) => serializeVal(d[k])), id],
   )
   if (!rowCount) throw notFound()
   res.json(toApi(cfg, await one(`SELECT t.* ${cfg.extraSelect || ''} FROM ${cfg.table} t WHERE id = $1`, [id])))

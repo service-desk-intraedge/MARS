@@ -1887,6 +1887,11 @@ router.post('/', authorize('gate_registers'), async (req, res) => {
     }
   }
 
+  if (fields.photo !== undefined && fields.photo !== '') {
+    insertFields.push('photo')
+    insertParams.push(fields.photo)
+  }
+
   // add hardcoded event_at or register_date if they exist in DB schema but aren't filled
   // well, some tables use event_at, some use register_date
   // Let's just blindly insert them if they don't have defaults, wait Postgres will use defaults or throw.

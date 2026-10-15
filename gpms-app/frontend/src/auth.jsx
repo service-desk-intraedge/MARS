@@ -8,6 +8,7 @@ export function AuthProvider({ children }) {
   const [booting, setBooting] = useState(!!tokenStore.get())
   const [toasts, setToasts] = useState([])
   const [activeGate, setActiveGate] = useState(localStorage.getItem('activeGate') || null)
+  const [searchQuery, setSearchQuery] = useState('')
 
   const setGate = useCallback((gate) => {
     setActiveGate(gate)
@@ -58,7 +59,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, booting, login, logout, refreshUser, can, toast, fail, activeGate, setActiveGate: setGate }}>
+    <AuthContext.Provider value={{ user, booting, login, logout, refreshUser, can, toast, fail, activeGate, setActiveGate: setGate, searchQuery, setSearchQuery }}>
       {children}
       <div className="no-print fixed right-4 bottom-4 z-50 flex max-w-sm flex-col gap-2" role="status" aria-live="polite">
         {toasts.map((t) => (

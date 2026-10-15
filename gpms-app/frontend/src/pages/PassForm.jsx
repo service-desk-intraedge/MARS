@@ -5,6 +5,7 @@ import { api, useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { LOCATIONS, PASS_TYPES, UNITS } from '../constants.js'
 import { Button, Card, ErrorState, Field, Input, Loading, PageHeader, Select, Textarea, inr } from '../components/ui.jsx'
+import { CameraCapture, ImagePreviewModal } from '../components/CameraCapture.jsx'
 
 const STEPS = [
   { title: 'Basic Details', sub: 'Party & purpose' },
@@ -21,9 +22,9 @@ const MAX_MB = 5
 const emptyItem = { materialId: '', description: '', uom: 'Nos', quantity: '', approxValue: '', remarks: '' }
 
 const blankForm = (type) => ({
-  type, vendorId: '', purpose: '', despatchedThrough: '', lrRrNo: '', freightTerms: 'Paid', freightAmount: '', insurance: 'Arranged', noOfPackages: '',
+  type, vendorId: '', selectedGstin: '', purpose: '', despatchedThrough: '', lrRrNo: '', freightTerms: 'Paid', freightAmount: '', insurance: 'Arranged', noOfPackages: '',
   poNumber: '', inwardDate: new Date().toISOString().slice(0, 10), expectedReturnDate: '', fromLocation: '', toLocation: '', movementType: 'Issue',
-  items: [{ ...emptyItem }], vehicleNo: '', driverName: '', invoiceNo: '', sealNo: '',
+  items: [{ ...emptyItem }], vehicleNo: '', driverName: '', invoiceNo: '', sealNo: '', photo: '',
 })
 
 export default function PassForm() {
@@ -43,6 +44,7 @@ export default function PassForm() {
   const [errors, setErrors] = useState({})
   const [reason, setReason] = useState('')
   const [files, setFiles] = useState([])
+  const [previewPhoto, setPreviewPhoto] = useState(null)
   const [busy, setBusy] = useState(false)
   const [f, setF] = useState(() => blankForm(type))
 
@@ -53,6 +55,8 @@ export default function PassForm() {
       ...blankForm(type),
       ...Object.fromEntries(Object.entries(p).filter(([k, v]) => k in blankForm(type) && v !== null)),
       vendorId: p.vendor?.id || '',
+      selectedGstin: p.selectedGstin || p.vendor?.gstin || '',
+      photo: p.photo || '',
       items: p.items.map((i) => ({ materialId: i.materialId || '', description: i.description, uom: i.uom, quantity: i.quantity, approxValue: i.approxValue, remarks: i.remarks || '' })),
     })
   }, [existing.data, type])
@@ -144,16 +148,69 @@ export default function PassForm() {
     setFiles((cur) => [...cur, ...ok].slice(0, 10))
   }
 
+  const handleVendorChange = (vendorId) => {
+    const v = vendorList.find((x) => String(x.id) === String(vendorId))
+    const defaultGst = v?.gstin || (v?.gstinList?.[0]?.gstin) || ''
+    setF((s) => ({
+      ...s,
+      vendorId,
+      selectedGstin: defaultGst,
+    }))
+  }
+
   const party = (
     <Field label={type === 'INWARD' ? 'Vendor' : 'M/S. (Party Name)'} required error={errors.vendorId}>
       {isVendor ? (
         <Input readOnly value={`${user.name} (your company)`} />
       ) : (
-        <Select placeholder={vendors.loading ? 'Loading…' : 'Select party from Vendor Master'} value={f.vendorId} onChange={(e) => set('vendorId', e.target.value)} options={vendorList.map((v) => ({ value: v.id, label: `${v.name} (${v.code})` }))} />
+        <Select
+          placeholder={vendors.loading ? 'Loading…' : 'Select party from Vendor Master'}
+          value={f.vendorId}
+          onChange={(e) => handleVendorChange(e.target.value)}
+          options={vendorList.map((v) => ({ value: v.id, label: `${v.name} (${v.code})` }))}
+        />
       )}
     </Field>
   )
-  const gstin = !isVendor && <Field label="Party's GSTIN No." hint="Auto-filled from Vendor Master"><Input readOnly value={selectedVendor?.gstin || ''} /></Field>
+
+  // Consolidate primary GSTIN and all branch GSTINs
+  const availableGstins = selectedVendor
+    ? [
+        ...(selectedVendor.gstin ? [{ gstin: selectedVendor.gstin, state: 'Primary / Head Office', address: selectedVendor.address, contactPerson: selectedVendor.contactPerson, phone: selectedVendor.phone }] : []),
+        ...(selectedVendor.gstinList || []).filter((g) => g.gstin && g.gstin !== selectedVendor.gstin),
+      ]
+    : []
+
+  const activeGstObj = availableGstins.find((g) => g.gstin === (f.selectedGstin || selectedVendor?.gstin)) || availableGstins[0]
+
+  const gstin = !isVendor && (
+    <div className="space-y-1">
+      {availableGstins.length > 1 ? (
+        <Field label="Party's GSTIN No." hint="Select applicable State / Branch GSTIN" required>
+          <Select
+            value={f.selectedGstin || activeGstObj?.gstin || ''}
+            onChange={(e) => set('selectedGstin', e.target.value)}
+            options={availableGstins.map((g) => ({
+              value: g.gstin,
+              label: `${g.gstin} — ${g.state || 'Branch'}${g.address ? ` (${g.address})` : ''}`,
+            }))}
+          />
+        </Field>
+      ) : (
+        <Field label="Party's GSTIN No." hint="Auto-filled from Vendor Master">
+          <Input readOnly value={f.selectedGstin || selectedVendor?.gstin || ''} />
+        </Field>
+      )}
+      {activeGstObj && (activeGstObj.address || activeGstObj.contactPerson) && (
+        <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-1.5 text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-0.5">
+          {activeGstObj.state && <span><strong>Branch:</strong> {activeGstObj.state}</span>}
+          {activeGstObj.address && <span className="truncate max-w-xs"><strong>Address:</strong> {activeGstObj.address}</span>}
+          {activeGstObj.contactPerson && <span><strong>Contact:</strong> {activeGstObj.contactPerson}</span>}
+          {activeGstObj.phone && <span><strong>Ph:</strong> {activeGstObj.phone}</span>}
+        </div>
+      )}
+    </div>
+  )
 
   return (
     <>
@@ -235,13 +292,13 @@ export default function PassForm() {
                   <div className="text-xs font-semibold text-slate-400 sm:col-span-12">Item {i + 1}</div>
                   <Field label="Material (from master)" className="sm:col-span-3">
                     <Select
-                      placeholder="— or type a description →"
+                      placeholder="— select material code —"
                       value={it.materialId}
                       onChange={(e) => {
                         const m = materialList.find((x) => String(x.id) === e.target.value)
-                        setItem(i, m ? { materialId: m.id, description: m.description, uom: m.uom, approxValue: m.defaultRate && it.quantity ? m.defaultRate * Number(it.quantity) : it.approxValue } : { materialId: '' })
+                        setItem(i, m ? { materialId: m.id, uom: m.uom, approxValue: m.defaultRate && it.quantity ? m.defaultRate * Number(it.quantity) : it.approxValue } : { materialId: '' })
                       }}
-                      options={materialList.map((m) => ({ value: m.id, label: `${m.code} — ${m.description}` }))}
+                      options={materialList.map((m) => ({ value: m.id, label: m.category ? `${m.code} (${m.category})` : m.code }))}
                     />
                   </Field>
                   <Field label="Description of Material" required error={errors[`items.${i}.description`]} className="sm:col-span-3"><Input value={it.description} onChange={(e) => setItem(i, { description: e.target.value })} /></Field>
@@ -295,29 +352,53 @@ export default function PassForm() {
         )}
 
         {step === 3 && (
-          <div>
-            <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-10 text-center hover:border-brand-400 hover:bg-brand-50/30">
-              <Paperclip className="text-slate-400" />
-              <span className="text-sm font-medium text-slate-700">Click to attach Invoice / DC / Photos</span>
-              <span className="text-xs text-slate-400">PDF, JPG or PNG · up to {MAX_MB} MB each · max 10 files</span>
-              <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png" className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
-            </label>
-            {existing.data?.attachments.length > 0 && <p className="mt-3 text-xs text-slate-500">Already attached: {existing.data.attachments.map((a) => a.name).join(', ')}</p>}
-            {files.length > 0 && (
-              <ul className="mt-4 space-y-2">
-                {files.map((file, i) => (
-                  <li key={i} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm">
-                    <span className="flex items-center gap-2"><Paperclip size={14} /> {file.name} <span className="text-xs text-slate-400">({Math.ceil(file.size / 1024)} KB)</span></span>
-                    <button className="text-rose-500" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${file.name}`}><X size={14} /></button>
-                  </li>
-                ))}
-              </ul>
-            )}
+          <div className="space-y-6">
+            <CameraCapture
+              label="Gate Pass / Material Photo Snapshot"
+              value={f.photo}
+              onChange={(val) => set('photo', val)}
+            />
+
+            <div>
+              <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-8 text-center hover:border-brand-400 hover:bg-brand-50/30">
+                <Paperclip className="text-slate-400" />
+                <span className="text-sm font-medium text-slate-700">Click to attach Invoice / DC / PDF documents</span>
+                <span className="text-xs text-slate-400">PDF, JPG or PNG · up to {MAX_MB} MB each · max 10 files</span>
+                <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png" className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
+              </label>
+              {existing.data?.attachments.length > 0 && <p className="mt-3 text-xs text-slate-500">Already attached: {existing.data.attachments.map((a) => a.name).join(', ')}</p>}
+              {files.length > 0 && (
+                <ul className="mt-4 space-y-2">
+                  {files.map((file, i) => (
+                    <li key={i} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                      <span className="flex items-center gap-2"><Paperclip size={14} /> {file.name} <span className="text-xs text-slate-400">({Math.ceil(file.size / 1024)} KB)</span></span>
+                      <button className="text-rose-500" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         )}
 
         {step === 4 && (
           <div className="space-y-5 text-sm">
+            {f.photo && (
+              <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+                <button
+                  type="button"
+                  onClick={() => setPreviewPhoto({ src: f.photo, title: `Material / Request Photo Preview` })}
+                  className="group relative h-20 w-24 shrink-0 overflow-hidden rounded-lg border border-slate-200 shadow-xs hover:ring-2 hover:ring-brand-500 transition"
+                >
+                  <img src={f.photo} alt="Request Preview" className="h-full w-full object-cover" />
+                  <span className="absolute inset-x-0 bottom-0 bg-slate-900/60 py-0.5 text-[9px] text-center font-medium text-white">Click to view</span>
+                </button>
+                <div>
+                  <div className="text-xs font-semibold text-slate-700">Material / Goods Photo Attached</div>
+                  <div className="text-xs text-slate-500 mt-0.5">Approvers and gate security will be able to verify this snapshot.</div>
+                </div>
+              </div>
+            )}
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
               {[
                 ['Type', meta.label],
@@ -371,6 +452,14 @@ export default function PassForm() {
           </Button>
         )}
       </div>
+
+      {previewPhoto && (
+        <ImagePreviewModal
+          src={previewPhoto.src}
+          title={previewPhoto.title}
+          onClose={() => setPreviewPhoto(null)}
+        />
+      )}
     </>
   )
 }

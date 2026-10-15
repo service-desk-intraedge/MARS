@@ -61,7 +61,7 @@ export default function App() {
         <Route path="pass/:id" element={<PassDetail />} />
         <Route path="approvals" element={<Guard screen="approvals"><Approvals /></Guard>} />
         <Route path="gate" element={<Guard screen="gate"><Gate /></Guard>} />
-        <Route path="registers" element={<Registers />} />
+        <Route path="registers" element={<Guard screen="gate_registers"><Registers /></Guard>} />
         <Route path="visitors" element={<Guard screen="visitors"><Visitors /></Guard>} />
         <Route path="weighbridge" element={<Guard screen="weighbridge"><Weighbridge /></Guard>} />
         <Route path="direct" element={<Guard screen="direct"><Direct /></Guard>} />

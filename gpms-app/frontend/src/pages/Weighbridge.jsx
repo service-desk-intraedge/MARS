@@ -1,19 +1,24 @@
 import { useState } from 'react'
-import { Scale } from 'lucide-react'
-import { api, useApi } from '../api.js'
+import { useSearchParams } from 'react-router-dom'
+import { Scale, Camera } from 'lucide-react'
+import { api, qs, useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { Badge, Button, Card, Field, Input, Loading, PageHeader, Select, Table, fmtDateTime } from '../components/ui.jsx'
+import { CameraCapture, ImagePreviewModal } from '../components/CameraCapture.jsx'
 
-const blank = { gatePassId: '', slipNo: '', invoiceNo: '', inTime: '', outTime: '', grossWeight: '', tareWeight: '' }
+const blank = { gatePassId: '', slipNo: '', invoiceNo: '', inTime: '', outTime: '', grossWeight: '', tareWeight: '', photo: '' }
 const toIso = (local) => (local ? new Date(local).toISOString() : null)
 
 export default function Weighbridge() {
-  const { toast } = useAuth()
+  const { toast, searchQuery } = useAuth()
+  const [searchParams] = useSearchParams()
+  const q = searchQuery || searchParams.get('q') || ''
   const [f, setF] = useState(blank)
   const [errors, setErrors] = useState({})
   const [busy, setBusy] = useState(false)
+  const [previewPhoto, setPreviewPhoto] = useState(null)
   const passes = useApi('/gate-passes?status=Approved&limit=200')
-  const entries = useApi('/weighbridge')
+  const entries = useApi(`/weighbridge${qs({ q: q.trim() || undefined })}`)
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }))
 
   const weighed = new Set((entries.data?.data || []).filter((w) => w.status !== 'Rejected').map((w) => w.gatePassId))
@@ -36,7 +41,7 @@ export default function Weighbridge() {
     try {
       const w = await api.post('/weighbridge', {
         gatePassId: Number(f.gatePassId), slipNo: f.slipNo.trim(), invoiceNo: f.invoiceNo || null, inTime: toIso(f.inTime), outTime: toIso(f.outTime),
-        grossWeight: Number(f.grossWeight), tareWeight: Number(f.tareWeight),
+        grossWeight: Number(f.grossWeight), tareWeight: Number(f.tareWeight), photo: f.photo || null,
       })
       toast(`Weighment ${w.slipNo} submitted (net ${w.net} kg) — awaiting approval`)
       setF(blank)
@@ -70,6 +75,15 @@ export default function Weighbridge() {
           <Field label="Tare Wt. (Kg)" required error={errors.tareWeight}><Input type="number" min="0" step="any" value={f.tareWeight} onChange={(e) => set('tareWeight', e.target.value)} /></Field>
           <Field label="Net Wt. (Kg)" hint="Auto-calculated"><Input readOnly value={net} className="font-bold" /></Field>
         </div>
+
+        <div className="mt-5 max-w-md">
+          <CameraCapture
+            label="Weighbridge Photo / Scale Display Snapshot"
+            value={f.photo}
+            onChange={(val) => set('photo', val)}
+          />
+        </div>
+
         <div className="mt-4 flex justify-end">
           <Button icon={Scale} disabled={busy} onClick={submit}>{busy ? 'Submitting…' : 'Submit Weighment'}</Button>
         </div>
@@ -83,6 +97,22 @@ export default function Weighbridge() {
             rows={entries.data.data}
             columns={[
               { key: 'slipNo', label: 'Slip No.', render: (w) => <span className="font-semibold">{w.slipNo}</span> },
+              {
+                key: 'photo',
+                label: 'Photo',
+                render: (w) =>
+                  w.photo ? (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewPhoto({ src: w.photo, title: `Weighment Photo: Slip ${w.slipNo}` })}
+                      className="group relative h-9 w-9 overflow-hidden rounded-lg border border-slate-200 shadow-xs hover:ring-2 hover:ring-brand-500"
+                    >
+                      <img src={w.photo} alt={`Slip ${w.slipNo}`} className="h-full w-full object-cover" />
+                    </button>
+                  ) : (
+                    <span className="text-xs text-slate-400">—</span>
+                  ),
+              },
               { key: 'gatePassNo', label: 'Gate Pass' },
               { key: 'partyName', label: 'Party' },
               { key: 'vehicleNo', label: 'Vehicle' },
@@ -95,6 +125,14 @@ export default function Weighbridge() {
           />
         )}
       </Card>
+
+      {previewPhoto && (
+        <ImagePreviewModal
+          src={previewPhoto.src}
+          title={previewPhoto.title}
+          onClose={() => setPreviewPhoto(null)}
+        />
+      )}
     </>
   )
 }

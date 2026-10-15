@@ -67,8 +67,21 @@ export default function Layout() {
   const [bell, setBell] = useState(false)
   const [menu, setMenu] = useState(false)
   const [switchGate, setSwitchGate] = useState(false)
+  const { setSearchQuery } = useAuth()
   const [q, setQ] = useState('')
   const notes = useApi('/notifications')
+
+  // Keep setSearchQuery updated when user types
+  const handleQueryChange = (val) => {
+    setQ(val)
+    setSearchQuery(val)
+  }
+
+  // Clear search input on navigation to different screen
+  useEffect(() => {
+    setQ('')
+    setSearchQuery('')
+  }, [location.pathname, setSearchQuery])
 
   // Refresh notifications on navigation and every minute.
   useEffect(() => {
@@ -92,15 +105,33 @@ export default function Layout() {
     if (n.link) navigate(n.link)
   }
 
+  const getSearchConfig = () => {
+    const p = location.pathname
+    if (p === '/approvals') {
+      return { mode: 'approvals', placeholder: 'Search by pass no, name, vehicle or company…' }
+    }
+    if (p === '/visitors') return { mode: 'visitors', placeholder: 'Search visitor name, pass no. or phone…' }
+    if (p === '/weighbridge') return { mode: 'weighbridge', placeholder: 'Search slip no., vehicle, pass no…' }
+    return { mode: 'general', placeholder: 'Search gate pass no. or vehicle no…' }
+  }
+
+  const { mode: searchMode, placeholder: searchPlaceholder } = getSearchConfig()
+
   const search = async (e) => {
     e.preventDefault()
     const term = q.trim()
     if (!term) return
+    if (searchMode === 'approvals' || searchMode === 'visitors' || searchMode === 'weighbridge') {
+      // Instant live filtering is already active via searchQuery
+      return
+    }
     try {
+      // Default / General search: gate passes
       const { data } = await api.get(`/gate-passes${qs({ q: term, limit: 1, includeDeleted: 'true' })}`)
       if (data.length) {
         navigate(`/pass/${data[0].id}`)
         setQ('')
+        setSearchQuery('')
       } else toast(`No gate pass matches “${term}”`, 'info')
     } catch (err) {
       toast(err.message, 'error')
@@ -115,7 +146,7 @@ export default function Layout() {
       </div>
       <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-6">
         {NAV.map((sec) => {
-          const items = sec.items.filter((i) => i.id === 'gate_registers' || can(i.id))
+          const items = sec.items.filter((i) => can(i.id))
           if (!items.length) return null
           return (
             <div key={sec.group}>
@@ -171,8 +202,8 @@ export default function Layout() {
               <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
               <input
                 value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search gate pass no. or vehicle no…"
+                onChange={(e) => handleQueryChange(e.target.value)}
+                placeholder={searchPlaceholder}
                 className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-sm focus:border-brand-500 focus:bg-white focus:outline-none"
               />
             </form>

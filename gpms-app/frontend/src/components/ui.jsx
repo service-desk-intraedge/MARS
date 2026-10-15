@@ -128,14 +128,16 @@ export function Stat({ label, value, tone = 'text-slate-900', icon: Icon, sub })
   )
 }
 
-export function Table({ columns, rows, empty = 'No records found', onRowClick, rowKey = 'id' }) {
+export function Table({ columns, rows, empty = 'No records found', onRowClick, rowKey = 'id', compact = false, className = '' }) {
+  const padTh = compact ? 'px-3 py-3' : 'px-6 py-3.5'
+  const padTd = compact ? 'px-3 py-2.5' : 'px-6 py-4'
   return (
-    <div className="overflow-x-auto">
+    <div className={`overflow-x-auto ${className}`}>
       <table className="w-full text-left text-sm">
         <thead>
           <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase tracking-wider">
             {columns.map((c) => (
-              <th key={c.key} className={`px-6 py-3.5 whitespace-nowrap ${c.className || ''}`}>
+              <th key={c.key} className={`${padTh} whitespace-nowrap ${c.className || ''}`}>
                 {c.label}
               </th>
             ))}
@@ -156,7 +158,7 @@ export function Table({ columns, rows, empty = 'No records found', onRowClick, r
               className={`transition-colors ${onRowClick ? 'cursor-pointer hover:bg-slate-50/80' : ''}`}
             >
               {columns.map((c) => (
-                <td key={c.key} className={`px-6 py-4 align-middle ${c.className || ''}`}>
+                <td key={c.key} className={`${padTd} align-middle ${c.className || ''}`}>
                   {c.render ? c.render(r) : r[c.key]}
                 </td>
               ))}

@@ -21,7 +21,8 @@ export function createApp() {
   app.set('trust proxy', 1) // behind Nginx in production
   app.use(helmet({ contentSecurityPolicy: false }))
   app.use(cors({ origin: config.corsOrigin, exposedHeaders: ['Content-Disposition', 'X-Dev-Reset-Link'] }))
-  app.use(express.json({ limit: '1mb' }))
+  app.use(express.json({ limit: '15mb' }))
+  app.use(express.urlencoded({ extended: true, limit: '15mb' }))
 
   app.get('/api/health', async (_req, res) => {
     await query('SELECT 1')

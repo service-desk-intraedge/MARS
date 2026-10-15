@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { AlertTriangle, Check, CheckCheck, X } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { AlertTriangle, Check, CheckCheck, X, Camera, User, Paperclip } from 'lucide-react'
 import { api, qs, useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { Badge, Button, Card, ErrorState, Field, Loading, PageHeader, Tabs, Textarea, Timeline, fmtDateTime, inr } from '../components/ui.jsx'
+import { ImagePreviewModal } from '../components/CameraCapture.jsx'
 
 const timeAgo = (iso) => {
   const m = Math.max(1, Math.round((Date.now() - new Date(iso)) / 60000))
@@ -25,13 +26,13 @@ function DecisionButtons({ onDecide, busy }) {
   )
 }
 
-function PassQueue({ onChanged }) {
+function PassQueue({ onChanged, onPreview, q = '' }) {
   const { user, toast } = useAuth()
   const [tab, setTab] = useState('Pending')
   const [selectedId, setSelectedId] = useState(null)
   const [checked, setChecked] = useState([])
   const [busy, setBusy] = useState(false)
-  const list = useApi(`/gate-passes${qs({ status: tab, limit: 200 })}`)
+  const list = useApi(`/gate-passes${qs({ status: tab, q: q.trim() || undefined, limit: 200 })}`)
   const rows = list.data?.data || []
   const selected = rows.find((p) => p.id === selectedId) || rows[0]
   const detail = useApi(selected ? `/gate-passes/${selected.id}` : null)
@@ -111,6 +112,36 @@ function PassQueue({ onChanged }) {
           <Card><Loading /></Card>
         ) : (
           <Card title={detail.data.passNo} actions={<Badge>{detail.data.status}</Badge>}>
+            {(detail.data.photo || detail.data.gatePhoto) && (
+              <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                {detail.data.photo && (
+                  <div className="overflow-hidden rounded-xl border border-slate-200">
+                    <div className="bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100">Requested Photo</div>
+                    <button
+                      type="button"
+                      onClick={() => onPreview({ src: detail.data.photo, title: `Pass Request Photo: ${detail.data.passNo}` })}
+                      className="group relative block w-full bg-slate-900/5 text-left"
+                    >
+                      <img src={detail.data.photo} alt="Request Snapshot" className="h-32 w-full object-cover" />
+                      <span className="absolute bottom-1.5 right-1.5 rounded-lg bg-slate-900/75 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">Click to expand</span>
+                    </button>
+                  </div>
+                )}
+                {detail.data.gatePhoto && (
+                  <div className="overflow-hidden rounded-xl border border-slate-200">
+                    <div className="bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100">Gate Verification Photo</div>
+                    <button
+                      type="button"
+                      onClick={() => onPreview({ src: detail.data.gatePhoto, title: `Gate Verification Photo: ${detail.data.passNo}` })}
+                      className="group relative block w-full bg-slate-900/5 text-left"
+                    >
+                      <img src={detail.data.gatePhoto} alt="Gate Snapshot" className="h-32 w-full object-cover" />
+                      <span className="absolute bottom-1.5 right-1.5 rounded-lg bg-slate-900/75 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">Click to expand</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             <dl className="space-y-2 text-sm">
               {[
                 ['Type', detail.data.typeLabel],
@@ -131,7 +162,25 @@ function PassQueue({ onChanged }) {
                   </div>
                 ))}
             </dl>
-            <Link to={`/pass/${detail.data.id}`} className="mt-2 inline-block text-xs text-brand-600 hover:underline">View more details →</Link>
+            {detail.data.attachments?.length > 0 && (
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Attached Documents</div>
+                <div className="flex flex-wrap gap-2">
+                  {detail.data.attachments.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200 transition"
+                      onClick={() => api.download(`/gate-passes/${detail.data.id}/attachments/${a.id}`, a.name).catch((e) => toast(e.message, 'error'))}
+                    >
+                      <Paperclip size={12} className="text-slate-500" />
+                      <span className="truncate max-w-[150px]">{a.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <Link to={`/pass/${detail.data.id}`} className="mt-3 inline-block text-xs text-brand-600 hover:underline">View full pass details →</Link>
             <div className="mt-5 mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">Approval Timeline</div>
             <Timeline items={detail.data.timeline} />
             {detail.data.status === 'Pending' && (mine(detail.data) ? <p className="mt-4 text-sm text-slate-500">You raised this request, so another approver must review it.</p> : <DecisionButtons key={detail.data.id} onDecide={decide} busy={busy} />)}
@@ -142,9 +191,9 @@ function PassQueue({ onChanged }) {
   )
 }
 
-function VisitorQueue({ onChanged }) {
+function VisitorQueue({ onChanged, onPreview, q = '' }) {
   const { toast } = useAuth()
-  const list = useApi('/visitors?status=Pending')
+  const list = useApi(`/visitors${qs({ status: 'Pending', q: q.trim() || undefined })}`)
   const [busy, setBusy] = useState(false)
   if (list.error) return <ErrorState error={list.error} onRetry={list.reload} />
   if (!list.data) return <Loading />
@@ -163,19 +212,36 @@ function VisitorQueue({ onChanged }) {
       setBusy(false)
     }
   }
-  if (!list.data.data.length) return <Card><div className="py-8 text-center text-sm text-slate-400">No pending visitor requests</div></Card>
+  if (!list.data.data.length) return <Card><div className="py-8 text-center text-sm text-slate-400">{q ? `No pending visitor requests matching “${q}”` : 'No pending visitor requests'}</div></Card>
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {list.data.data.map((v) => (
         <Card key={v.id} title={`${v.passNo} — ${v.name}`} actions={v.health.hasFlag ? <Badge tone="Rejected"><AlertTriangle size={12} /> Health flag</Badge> : <Badge tone="Approved">Declaration clear</Badge>}>
-          <dl className="grid grid-cols-2 gap-2 text-sm">
-            <dt className="text-slate-500">Company</dt><dd>{v.comingFrom}</dd>
-            <dt className="text-slate-500">Whom to meet</dt><dd>{v.hostName}</dd>
-            <dt className="text-slate-500">Purpose</dt><dd>{v.purpose || '—'}</dd>
-            <dt className="text-slate-500">Contact</dt><dd>{v.contactNo}</dd>
-            <dt className="text-slate-500">Laptop</dt><dd>{v.laptopDetails || '—'}</dd>
-            <dt className="text-slate-500">Requested</dt><dd>{fmtDateTime(v.createdAt)}</dd>
-          </dl>
+          <div className="mb-4 flex items-start gap-4">
+            {v.photo ? (
+              <button
+                type="button"
+                onClick={() => onPreview({ src: v.photo, title: `Visitor Photo: ${v.name} (${v.passNo})` })}
+                className="group relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-200 shadow-sm hover:ring-2 hover:ring-brand-500 transition"
+              >
+                <img src={v.photo} alt={v.name} className="h-full w-full object-cover" />
+                <span className="absolute inset-x-0 bottom-0 bg-slate-900/60 py-0.5 text-[9px] text-center font-medium text-white">Zoom</span>
+              </button>
+            ) : (
+              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-400 border border-slate-200">
+                <User size={32} />
+              </div>
+            )}
+            <dl className="grid flex-1 grid-cols-2 gap-x-3 gap-y-1 text-sm">
+              <dt className="text-slate-500 text-xs">Company</dt><dd className="font-medium text-slate-800 text-xs truncate">{v.comingFrom}</dd>
+              <dt className="text-slate-500 text-xs">Whom to meet</dt><dd className="font-medium text-slate-800 text-xs truncate">{v.hostName}</dd>
+              <dt className="text-slate-500 text-xs">Purpose</dt><dd className="text-xs truncate">{v.purpose || '—'}</dd>
+              <dt className="text-slate-500 text-xs">Contact</dt><dd className="text-xs">{v.contactNo}</dd>
+              <dt className="text-slate-500 text-xs">Laptop</dt><dd className="text-xs truncate">{v.laptopDetails || '—'}</dd>
+              <dt className="text-slate-500 text-xs">Requested</dt><dd className="text-xs">{fmtDateTime(v.createdAt)}</dd>
+            </dl>
+          </div>
+
           {v.health.hasFlag && (
             <div className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
               <b>Declared:</b> {v.health.details} — per GMP rules, inform P&O; entry to production areas should be denied.
@@ -188,9 +254,9 @@ function VisitorQueue({ onChanged }) {
   )
 }
 
-function WeighmentQueue({ onChanged }) {
+function WeighmentQueue({ onChanged, onPreview, q = '' }) {
   const { toast } = useAuth()
-  const list = useApi('/weighbridge?status=Pending')
+  const list = useApi(`/weighbridge${qs({ status: 'Pending', q: q.trim() || undefined })}`)
   const [busy, setBusy] = useState(false)
   if (list.error) return <ErrorState error={list.error} onRetry={list.reload} />
   if (!list.data) return <Loading />
@@ -214,14 +280,30 @@ function WeighmentQueue({ onChanged }) {
     <div className="grid gap-4 md:grid-cols-2">
       {list.data.data.map((w) => (
         <Card key={w.id} title={`${w.slipNo} · ${w.gatePassNo}`}>
-          <dl className="grid grid-cols-2 gap-2 text-sm">
-            <dt className="text-slate-500">Party</dt><dd>{w.partyName || '—'}</dd>
-            <dt className="text-slate-500">Material</dt><dd>{w.material || '—'}</dd>
-            <dt className="text-slate-500">Vehicle</dt><dd>{w.vehicleNo}</dd>
-            <dt className="text-slate-500">Gross / Tare</dt><dd>{w.gross} / {w.tare} kg</dd>
-            <dt className="text-slate-500">Net Weight</dt><dd className="font-bold">{w.net} kg</dd>
-            <dt className="text-slate-500">Recorded by</dt><dd>{w.recordedBy}</dd>
-          </dl>
+          <div className="mb-4 flex items-start gap-4">
+            {w.photo ? (
+              <button
+                type="button"
+                onClick={() => onPreview({ src: w.photo, title: `Weighment Photo: Slip ${w.slipNo}` })}
+                className="group relative h-20 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-200 shadow-sm hover:ring-2 hover:ring-brand-500 transition"
+              >
+                <img src={w.photo} alt={`Slip ${w.slipNo}`} className="h-full w-full object-cover" />
+                <span className="absolute inset-x-0 bottom-0 bg-slate-900/60 py-0.5 text-[9px] text-center font-medium text-white">Scale Photo</span>
+              </button>
+            ) : (
+              <div className="flex h-20 w-24 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-400 border border-slate-200">
+                <Camera size={26} />
+              </div>
+            )}
+            <dl className="grid flex-1 grid-cols-2 gap-x-2 gap-y-1 text-sm">
+              <dt className="text-slate-500 text-xs">Party</dt><dd className="font-medium text-slate-800 text-xs truncate">{w.partyName || '—'}</dd>
+              <dt className="text-slate-500 text-xs">Material</dt><dd className="text-xs truncate">{w.material || '—'}</dd>
+              <dt className="text-slate-500 text-xs">Vehicle</dt><dd className="font-semibold text-xs">{w.vehicleNo}</dd>
+              <dt className="text-slate-500 text-xs">Gross / Tare</dt><dd className="text-xs">{w.gross} / {w.tare} kg</dd>
+              <dt className="text-slate-500 text-xs">Net Weight</dt><dd className="font-bold text-xs text-brand-600">{w.net} kg</dd>
+              <dt className="text-slate-500 text-xs">Recorded by</dt><dd className="text-xs">{w.recordedBy}</dd>
+            </dl>
+          </div>
           <DecisionButtons onDecide={decide(w)} busy={busy} />
         </Card>
       ))}
@@ -230,11 +312,25 @@ function WeighmentQueue({ onChanged }) {
 }
 
 export default function Approvals() {
-  const [kind, setKind] = useState('passes')
+  const { searchQuery } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const kindParam = searchParams.get('tab') || 'passes'
+  const kind = ['passes', 'visitors', 'weigh'].includes(kindParam) ? kindParam : 'passes'
+  const q = searchQuery || searchParams.get('q') || ''
   const [changes, setChanges] = useState(0)
+  const [previewPhoto, setPreviewPhoto] = useState(null)
   const dash = useApi('/dashboard', `${kind}-${changes}`)
   const onChanged = () => setChanges((c) => c + 1)
   const s = dash.data?.stats
+
+  const handleTabChange = (k) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.set('tab', k)
+      return next
+    })
+  }
+
   return (
     <>
       <PageHeader crumbs={['Approvals']} title="Pending Approvals" subtitle="Review gate passes, visitor requests and weighments awaiting your decision." />
@@ -244,14 +340,22 @@ export default function Approvals() {
           ['visitors', 'Visitors', s?.pendingVisitors],
           ['weigh', 'Weighbridge', s?.pendingWeighments],
         ].map(([k, l, n]) => (
-          <button key={k} onClick={() => setKind(k)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition-all shadow-sm ${kind === k ? 'bg-brand-600 text-white shadow-brand-600/30 ring-2 ring-brand-600 ring-offset-2 ring-offset-slate-50' : 'bg-white text-slate-600 border border-slate-200/60 hover:bg-slate-50 hover:text-slate-900'}`}>
+          <button key={k} onClick={() => handleTabChange(k)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition-all shadow-sm ${kind === k ? 'bg-brand-600 text-white shadow-brand-600/30 ring-2 ring-brand-600 ring-offset-2 ring-offset-slate-50' : 'bg-white text-slate-600 border border-slate-200/60 hover:bg-slate-50 hover:text-slate-900'}`}>
             {l}{n !== undefined ? <span className={`ml-2 inline-flex items-center justify-center rounded-lg px-2 py-0.5 text-xs ${kind === k ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}`}>{n}</span> : ''}
           </button>
         ))}
       </div>
-      {kind === 'passes' && <PassQueue onChanged={onChanged} />}
-      {kind === 'visitors' && <VisitorQueue onChanged={onChanged} />}
-      {kind === 'weigh' && <WeighmentQueue onChanged={onChanged} />}
+      {kind === 'passes' && <PassQueue onChanged={onChanged} onPreview={setPreviewPhoto} q={q} />}
+      {kind === 'visitors' && <VisitorQueue onChanged={onChanged} onPreview={setPreviewPhoto} q={q} />}
+      {kind === 'weigh' && <WeighmentQueue onChanged={onChanged} onPreview={setPreviewPhoto} q={q} />}
+
+      {previewPhoto && (
+        <ImagePreviewModal
+          src={previewPhoto.src}
+          title={previewPhoto.title}
+          onClose={() => setPreviewPhoto(null)}
+        />
+      )}
     </>
   )
 }

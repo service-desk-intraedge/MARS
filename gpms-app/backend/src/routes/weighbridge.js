@@ -18,6 +18,7 @@ const SELECT = `
 const toEntry = (r) => ({
   id: r.id,
   slipNo: r.slip_no,
+  photo: r.photo || null,
   weighbridge: r.weighbridge_name,
   gatePassId: r.gate_pass_id,
   gatePassNo: r.pass_no,
@@ -38,13 +39,27 @@ const toEntry = (r) => ({
 router.get('/', async (req, res) => {
   const p = req.user.permissions
   if (!p.has('weighbridge') && !p.has('approvals') && !p.has('reports')) throw forbidden()
-  const q = parse(z.object({ status: z.enum(['Pending', 'Approved', 'Rejected']).optional(), from: z.iso.date().optional(), to: z.iso.date().optional() }), req.query)
+  const q = parse(
+    z.object({
+      status: z.enum(['Pending', 'Approved', 'Rejected']).optional(),
+      from: z.iso.date().optional(),
+      to: z.iso.date().optional(),
+      q: optText(100),
+    }),
+    req.query,
+  )
   const where = []
   const params = []
   const add = (sql, v) => (params.push(v), where.push(sql.replace('?', `$${params.length}`)))
   if (q.status) add('w.status = ?', q.status)
   if (q.from) add('w.in_time >= ?::date', q.from)
   if (q.to) add(`w.in_time < (?::date + interval '1 day')`, q.to)
+  if (q.q) {
+    const term = `%${q.q}%`
+    params.push(term)
+    const p1 = `$${params.length}`
+    where.push(`(w.slip_no ILIKE ${p1} OR gp.pass_no ILIKE ${p1} OR w.vehicle_no ILIKE ${p1} OR v.name ILIKE ${p1})`)
+  }
   const { rows } = await query(`${SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY w.in_time DESC LIMIT 500`, params)
   res.json({ data: rows.map(toEntry) })
 })
@@ -63,6 +78,7 @@ const entrySchema = z
     outTime: z.iso.datetime({ offset: true, local: true }).optional().nullable(),
     grossWeight: z.coerce.number().positive('Gross weight is required'),
     tareWeight: z.coerce.number().positive('Tare weight is required'),
+    photo: z.string().optional().nullable(),
   })
   .refine((d) => d.grossWeight > d.tareWeight, { path: ['tareWeight'], message: 'Tare must be less than gross' })
   .refine((d) => !d.outTime || new Date(d.outTime) >= new Date(d.inTime), { path: ['outTime'], message: 'Out time must be after in time' })
@@ -79,9 +95,9 @@ router.post('/', async (req, res) => {
     const wbId = d.weighbridgeId || (await db.query('SELECT id FROM weighbridges WHERE is_active ORDER BY id LIMIT 1')).rows[0]?.id
     if (!wbId) throw badRequest('No active weighbridge configured')
     const { rows } = await db.query(
-      `INSERT INTO weighbridge_entries (slip_no, weighbridge_id, gate_pass_id, vehicle_no, invoice_no, in_time, out_time, gross_weight, tare_weight, recorded_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-      [d.slipNo, wbId, gp.id, gp.vehicle_no, d.invoiceNo, d.inTime, d.outTime || null, d.grossWeight, d.tareWeight, req.user.id],
+      `INSERT INTO weighbridge_entries (slip_no, weighbridge_id, gate_pass_id, vehicle_no, invoice_no, in_time, out_time, gross_weight, tare_weight, recorded_by, photo)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      [d.slipNo, wbId, gp.id, gp.vehicle_no, d.invoiceNo, d.inTime, d.outTime || null, d.grossWeight, d.tareWeight, req.user.id, d.photo || null],
     )
     await addTimeline(db, { entityType: 'weighment', entityId: rows[0].id, event: 'Submitted', actor: req.user })
     await addTimeline(db, { entityType: 'gate_pass', entityId: gp.id, event: 'Weighed', actor: req.user, remarks: `Slip ${d.slipNo}: net ${d.grossWeight - d.tareWeight} kg` })

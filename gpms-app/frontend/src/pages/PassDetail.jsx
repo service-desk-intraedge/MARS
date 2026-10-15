@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, Paperclip, Pencil, Printer, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Check, Paperclip, Pencil, Printer, Trash2, X, Image as ImageIcon } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { api, useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { GATE_STATUS_LABELS } from '../constants.js'
 import { Badge, Button, Card, ErrorState, Field, Loading, Modal, PageHeader, Textarea, Timeline, fmtDate, fmtDateTime, inr } from '../components/ui.jsx'
+import { ImagePreviewModal } from '../components/CameraCapture.jsx'
 
 export default function PassDetail() {
   const { id } = useParams()
@@ -19,6 +20,7 @@ export default function PassDetail() {
   const [revisedDate, setRevisedDate] = useState('')
   const [reviseRemarks, setReviseRemarks] = useState('')
   const [busy, setBusy] = useState(false)
+  const [previewPhoto, setPreviewPhoto] = useState(null)
 
   if (error) return <ErrorState error={error} onRetry={reload} />
   if (!p) return <Loading />
@@ -176,6 +178,38 @@ export default function PassDetail() {
                 ))}
               </div>
             )}
+            {(p.photo || p.gatePhoto) && (
+              <div className="border-t border-slate-100 px-5 py-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {p.photo && (
+                    <div>
+                      <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Request / Material Photo</div>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewPhoto({ src: p.photo, title: `Material Snapshot: ${p.passNo}` })}
+                        className="group relative block w-full overflow-hidden rounded-xl border border-slate-200 shadow-xs hover:ring-2 hover:ring-brand-500 transition text-left"
+                      >
+                        <img src={p.photo} alt="Material Snapshot" className="h-44 w-full object-cover bg-slate-900/5" />
+                        <span className="absolute bottom-2 right-2 rounded-lg bg-slate-900/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">Click to expand</span>
+                      </button>
+                    </div>
+                  )}
+                  {p.gatePhoto && (
+                    <div>
+                      <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Gate Verification Photo</div>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewPhoto({ src: p.gatePhoto, title: `Gate Verification Photo: ${p.passNo}` })}
+                        className="group relative block w-full overflow-hidden rounded-xl border border-slate-200 shadow-xs hover:ring-2 hover:ring-brand-500 transition text-left"
+                      >
+                        <img src={p.gatePhoto} alt="Gate Verification" className="h-44 w-full object-cover bg-slate-900/5" />
+                        <span className="absolute bottom-2 right-2 rounded-lg bg-slate-900/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">Click to expand</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </Card>
 
           <div className="hidden grid-cols-3 gap-6 pt-10 text-center text-xs text-slate-500 print:grid">
@@ -235,6 +269,14 @@ export default function PassDetail() {
           <Textarea value={reviseRemarks} onChange={(e) => setReviseRemarks(e.target.value)} placeholder="Why is the return date being changed?" />
         </Field>
       </Modal>
+
+      {previewPhoto && (
+        <ImagePreviewModal
+          src={previewPhoto.src}
+          title={previewPhoto.title}
+          onClose={() => setPreviewPhoto(null)}
+        />
+      )}
     </>
   )
 }

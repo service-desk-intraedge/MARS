@@ -54,6 +54,8 @@ export const gatePassSchema = z
     driverName: optText(100),
     invoiceNo: optText(100),
     sealNo: optText(50),
+    selectedGstin: optText(20),
+    photo: z.string().optional().nullable(),
     items: z.array(itemSchema).min(1, 'At least one item is required').max(50),
     directReason: optText(500),
   })

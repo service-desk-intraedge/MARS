@@ -18,6 +18,7 @@ const SELECT = `
 const toVisitor = (r) => ({
   id: r.id,
   passNo: r.pass_no,
+  photo: r.photo || null,
   name: r.visitor_name,
   contactNo: r.contact_no,
   comingFrom: r.coming_from,
@@ -54,6 +55,7 @@ const applySchema = z
     hostName: z.string().trim().min(1, 'Whom to meet is required').max(100),
     purpose: optText(300),
     laptopDetails: optText(150),
+    photo: z.string().optional().nullable(),
     health: z.object({
       skinDisease: z.boolean(),
       eyeDisease: z.boolean(),
@@ -82,9 +84,9 @@ publicRouter.post('/visitors', limiter, async (req, res) => {
     const no = await nextDocumentNo(db, 'VIS')
     const host = (await db.query('SELECT id FROM users WHERE lower(name) = lower($1) AND is_active LIMIT 1', [d.hostName])).rows[0]
     const { rows } = await db.query(
-      `INSERT INTO visitor_gate_passes (pass_no, access_token, visitor_name, contact_no, coming_from, host_user_id, host_name, purpose, laptop_details)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [no, accessToken, d.name, d.contactNo, d.comingFrom, host?.id || null, d.hostName, d.purpose, d.laptopDetails],
+      `INSERT INTO visitor_gate_passes (pass_no, access_token, visitor_name, contact_no, coming_from, host_user_id, host_name, purpose, laptop_details, photo)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [no, accessToken, d.name, d.contactNo, d.comingFrom, host?.id || null, d.hostName, d.purpose, d.laptopDetails, d.photo || null],
     )
     const id = rows[0].id
     const h = d.health
@@ -107,6 +109,32 @@ publicRouter.post('/visitors', limiter, async (req, res) => {
   res.status(201).json({ passNo, accessToken, status: 'Pending' })
 })
 
+publicRouter.get('/lookup', limiter, async (req, res) => {
+  const contactNo = String(req.query.contactNo || '').trim()
+  if (!/^\d{10}$/.test(contactNo)) return res.json({ found: false })
+  // Check visitor_gate_passes first
+  let r = await one(
+    `SELECT visitor_name, coming_from, photo
+       FROM visitor_gate_passes
+      WHERE contact_no = $1 AND photo IS NOT NULL AND photo <> ''
+      ORDER BY id DESC LIMIT 1`,
+    [contactNo],
+  )
+  if (!r) {
+    // Also check visitors_registers table if captured at gate
+    const reg = await one(
+      `SELECT name AS visitor_name, coming_from, photo
+         FROM visitors_registers
+        WHERE contact_number = $1 AND photo IS NOT NULL AND photo <> ''
+        ORDER BY id DESC LIMIT 1`,
+      [contactNo],
+    )
+    if (reg) r = reg
+  }
+  if (!r) return res.json({ found: false })
+  res.json({ found: true, name: r.visitor_name, comingFrom: r.coming_from, photo: r.photo })
+})
+
 publicRouter.get('/visitors/:token', async (req, res) => {
   const r = await one('SELECT pass_no, visitor_name, host_name, status, in_time, out_time FROM visitor_gate_passes WHERE access_token = $1', [req.params.token])
   if (!r) throw notFound('Visitor pass not found')
@@ -121,7 +149,14 @@ router.get('/', async (req, res) => {
   const p = req.user.permissions
   if (!p.has('visitors') && !p.has('approvals') && !p.has('reports')) throw forbidden()
   const q = parse(
-    z.object({ status: z.enum(['Pending', 'Approved', 'Rejected']).optional(), inside: z.enum(['true']).optional(), from: z.iso.date().optional(), to: z.iso.date().optional(), limit: z.coerce.number().int().min(1).max(500).default(200) }),
+    z.object({
+      status: z.enum(['Pending', 'Approved', 'Rejected']).optional(),
+      inside: z.enum(['true']).optional(),
+      from: z.iso.date().optional(),
+      to: z.iso.date().optional(),
+      q: optText(100),
+      limit: z.coerce.number().int().min(1).max(500).default(200),
+    }),
     req.query,
   )
   const where = []
@@ -131,6 +166,12 @@ router.get('/', async (req, res) => {
   if (q.inside) where.push('v.in_time IS NOT NULL AND v.out_time IS NULL')
   if (q.from) add('v.created_at >= ?::date', q.from)
   if (q.to) add(`v.created_at < (?::date + interval '1 day')`, q.to)
+  if (q.q) {
+    const term = `%${q.q}%`
+    params.push(term)
+    const p1 = `$${params.length}`
+    where.push(`(v.pass_no ILIKE ${p1} OR v.visitor_name ILIKE ${p1} OR v.contact_no ILIKE ${p1} OR v.coming_from ILIKE ${p1} OR v.host_name ILIKE ${p1})`)
+  }
   const { rows } = await query(`${SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY v.created_at DESC LIMIT ${q.limit}`, params)
   res.json({ data: rows.map(toVisitor) })
 })

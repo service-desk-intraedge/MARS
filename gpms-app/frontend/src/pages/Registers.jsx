@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react'
-import { ShieldAlert, Save, LogOut } from 'lucide-react'
+import { ShieldAlert, Save, LogOut, Camera } from 'lucide-react'
 import { api, useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { Button, Card, Field, Input, PageHeader, Select, Table, Badge } from '../components/ui.jsx'
+import { CameraCapture, ImagePreviewModal } from '../components/CameraCapture.jsx'
 
 export default function Registers() {
   const { can, toast, activeGate, user } = useAuth()
@@ -12,6 +13,7 @@ export default function Registers() {
   const [subcategory, setSubcategory] = useState('')
   const [f, setF] = useState({})
   const [busy, setBusy] = useState(false)
+  const [previewPhoto, setPreviewPhoto] = useState(null)
 
   const META = metaReq.data?.registers || []
   const SCHEMA = metaReq.data?.schema || {}
@@ -69,7 +71,23 @@ export default function Registers() {
   // Generate dynamic table columns based on schema + hardcoded ones
   const dynamicColumns = [
     { key: 'created_at', label: 'Date/Time', render: (r) => new Date(r.created_at || r.event_at || r.in_at || r.register_date).toLocaleString() },
-    ...(tableSchema || []).filter(c => c.name !== 'remarks' && !c.name.includes('signature')).slice(0, 5).map(c => ({
+    {
+      key: 'photo',
+      label: 'Photo',
+      render: (r) =>
+        r.photo ? (
+          <button
+            type="button"
+            onClick={() => setPreviewPhoto({ src: r.photo, title: `Register Entry Photo (${gate} - ${activeSubcategory})` })}
+            className="group relative h-9 w-9 overflow-hidden rounded-lg border border-slate-200 shadow-xs hover:ring-2 hover:ring-brand-500"
+          >
+            <img src={r.photo} alt="Register photo" className="h-full w-full object-cover" />
+          </button>
+        ) : (
+          <span className="text-xs text-slate-400">—</span>
+        ),
+    },
+    ...(tableSchema || []).filter(c => c.name !== 'remarks' && !c.name.includes('signature') && c.name !== 'photo').slice(0, 4).map(c => ({
       key: c.name,
       label: c.name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
     })),
@@ -99,7 +117,7 @@ export default function Registers() {
               {(tableSchema || []).map(col => {
                 const label = col.name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
                 const type = ['int', 'numeric'].includes(col.type) ? 'number' : (col.type === 'date' ? 'date' : (col.type === 'time' ? 'time' : 'text'))
-                if (col.name === 'remarks') return null; // handle separately below
+                if (col.name === 'remarks' || col.name === 'photo') return null;
                 return (
                   <Field key={col.name} label={label}>
                     <Input type={type} value={f[col.name] || ''} onChange={(e) => setF({ ...f, [col.name]: e.target.value })} />
@@ -112,6 +130,15 @@ export default function Registers() {
                 <Input value={f.remarks || ''} onChange={(e) => setF({ ...f, remarks: e.target.value })} />
               </Field>
             )}
+
+            <div className="border-t border-slate-100 pt-3">
+              <CameraCapture
+                label="Physical Register Verification Photo / Person Snapshot"
+                value={f.photo || ''}
+                onChange={(val) => setF({ ...f, photo: val })}
+              />
+            </div>
+
             <div className="flex justify-end">
               <Button type="submit" icon={Save} disabled={busy}>{busy ? 'Recording...' : 'Save Record'}</Button>
             </div>
@@ -128,6 +155,14 @@ export default function Registers() {
           />
         </div>
       </Card>
+
+      {previewPhoto && (
+        <ImagePreviewModal
+          src={previewPhoto.src}
+          title={previewPhoto.title}
+          onClose={() => setPreviewPhoto(null)}
+        />
+      )}
     </>
   )
 }

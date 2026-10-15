@@ -36,7 +36,8 @@ export function toPass(r) {
     isDirectEntry: r.is_direct_entry,
     requester: { id: r.requester_id, name: r.requester_name },
     department: r.department,
-    vendor: r.vendor_id ? { id: r.vendor_id, name: r.vendor_name, code: r.vendor_code, gstin: r.vendor_gstin } : null,
+    selectedGstin: r.selected_gstin || null,
+    vendor: r.vendor_id ? { id: r.vendor_id, name: r.vendor_name, code: r.vendor_code, gstin: r.selected_gstin || r.vendor_gstin } : null,
     partyName: r.gate_pass_type === 'STORE' ? `Internal - ${r.from_location} -> ${r.to_location}` : r.vendor_name,
     purpose: r.purpose,
     despatchedThrough: r.despatched_through,
@@ -58,6 +59,8 @@ export function toPass(r) {
     invoiceNo: r.invoice_no,
     sealNo: r.seal_no,
     totalValue: r.total_value,
+    photo: r.photo || null,
+    gatePhoto: r.gate_photo || null,
     approvedBy: r.approved_by_name || null,
     decidedAt: r.decided_at,
     decisionRemarks: r.decision_remarks,
@@ -182,7 +185,7 @@ async function writeTypeDetails(db, id, d) {
 const passColumns = (d) => [
   d.vendorId || null, d.purpose, d.despatchedThrough, d.lrRrNo, d.freightTerms || null, d.freightAmount ?? null, d.insurance || null, d.noOfPackages ?? null,
   d.poNumber, d.inwardDate || null, d.vehicleNo ? normaliseVehicle(d.vehicleNo) : null, d.driverName, d.invoiceNo, d.sealNo,
-  d.items.reduce((s, i) => s + i.approxValue, 0),
+  d.items.reduce((s, i) => s + i.approxValue, 0), d.photo || null, d.selectedGstin || null,
 ]
 
 async function assertActiveVendor(db, vendorId) {
@@ -209,8 +212,8 @@ router.post('/', async (req, res) => {
     const { rows } = await db.query(
       `INSERT INTO gate_passes (pass_no, gate_pass_type, status, gate_status, is_direct_entry, requester_id, department,
           vendor_id, purpose, despatched_through, lr_rr_no, freight_terms, freight_amount, insurance, no_of_packages,
-          po_number, inward_date, vehicle_no, driver_name, invoice_no, seal_no, total_value, approved_by, decided_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id`,
+          po_number, inward_date, vehicle_no, driver_name, invoice_no, seal_no, total_value, photo, selected_gstin, approved_by, decided_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING id`,
       [
         passNo, d.type, direct ? 'Approved' : 'Pending', direct && d.type !== 'STORE' ? 'AwaitingGate' : 'NotReady', direct, user.id, user.department,
         ...passColumns(d), direct ? user.id : null, direct ? new Date() : null,
@@ -247,9 +250,9 @@ router.put('/:id', async (req, res) => {
     await assertActiveVendor(db, d.vendorId)
     await db.query(
       `UPDATE gate_passes SET vendor_id=$1, purpose=$2, despatched_through=$3, lr_rr_no=$4, freight_terms=$5, freight_amount=$6, insurance=$7,
-          no_of_packages=$8, po_number=$9, inward_date=$10, vehicle_no=$11, driver_name=$12, invoice_no=$13, seal_no=$14, total_value=$15,
+          no_of_packages=$8, po_number=$9, inward_date=$10, vehicle_no=$11, driver_name=$12, invoice_no=$13, seal_no=$14, total_value=$15, photo=$16, selected_gstin=$17,
           status='Pending', approved_by=NULL, decided_at=NULL, decision_remarks=NULL, updated_at=now()
-        WHERE id=$16`,
+        WHERE id=$18`,
       [...passColumns(d), id],
     )
     await writeTypeDetails(db, id, d)
@@ -344,14 +347,19 @@ router.delete('/:id', async (req, res) => {
 })
 
 // ───────── gate movement ─────────
-const gateSchema = z.object({ action: z.enum(['exit', 'enter', 'return']), sealNo: z.string().trim().max(50).optional(), remarks: z.string().trim().max(500).optional() })
+const gateSchema = z.object({
+  action: z.enum(['exit', 'enter', 'return']),
+  sealNo: z.string().trim().max(50).optional(),
+  remarks: z.string().trim().max(500).optional(),
+  photo: z.string().optional().nullable(),
+})
 
 class SealMismatch extends Error {}
 
 router.post('/:id/gate', async (req, res) => {
   if (!req.user.permissions.has('gate')) throw forbidden()
   const id = idParam(req.params.id)
-  const { action, sealNo, remarks } = parse(gateSchema, req.body)
+  const { action, sealNo, remarks, photo } = parse(gateSchema, req.body)
   try {
     await tx(async (db) => {
       const p = (await db.query('SELECT * FROM gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
@@ -375,7 +383,7 @@ router.post('/:id/gate', async (req, res) => {
         next = 'Returned'
         await db.query('UPDATE rgp_details SET returned_at = now(), returned_remarks = $1 WHERE gate_pass_id = $2', [remarks || null, id])
       }
-      await db.query('UPDATE gate_passes SET gate_status = $1, updated_at = now() WHERE id = $2', [next, id])
+      await db.query('UPDATE gate_passes SET gate_status = $1, gate_photo = coalesce($2, gate_photo), updated_at = now() WHERE id = $3', [next, photo || null, id])
       await addTimeline(db, { entityType: 'gate_pass', entityId: id, event: `Gate${next}`, actor: req.user, remarks })
     })
   } catch (err) {
