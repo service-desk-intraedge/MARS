@@ -1,21 +1,22 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { qs, useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { PASS_TYPES } from '../constants.js'
 import { Badge, Button, Card, ErrorState, Input, Loading, PageHeader, Stat, Table, Tabs, fmtDateTime, inr } from '../components/ui.jsx'
+import { PassDetailModal } from '../components/PassDetailModal.jsx'
 
 const PAGE = 50
 
 export default function PassList() {
   const { type } = useParams()
   const { user, can } = useAuth()
-  const navigate = useNavigate()
   const [tab, setTab] = useState('All')
   const [q, setQ] = useState('')
   const [term, setTerm] = useState('')
   const [page, setPage] = useState(0)
+  const [selectedPassId, setSelectedPassId] = useState(null)
   const meta = PASS_TYPES[type]
 
   // Debounce search input.
@@ -60,9 +61,24 @@ export default function PassList() {
           <>
             <Table
               rows={data.data}
-              onRowClick={(p) => navigate(`/pass/${p.id}`)}
+              onRowClick={(p) => setSelectedPassId(p.id)}
               columns={[
-                { key: 'passNo', label: 'Gate Pass No.', render: (p) => <span className="font-semibold text-slate-800">{p.passNo}</span> },
+                {
+                  key: 'passNo',
+                  label: 'Gate Pass No.',
+                  render: (p) => (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedPassId(p.id)
+                      }}
+                      className="font-semibold text-brand-600 hover:text-brand-800 hover:underline cursor-pointer text-left whitespace-nowrap"
+                    >
+                      {p.passNo}
+                    </button>
+                  ),
+                },
                 { key: 'createdAt', label: 'Date / Time', render: (p) => fmtDateTime(p.createdAt), className: 'whitespace-nowrap' },
                 { key: 'partyName', label: type === 'STORE' ? 'Movement' : 'Party' },
                 ...(seeAll ? [{ key: 'requester', label: 'Requester', render: (p) => p.requester.name }] : []),
@@ -92,6 +108,14 @@ export default function PassList() {
           </>
         )}
       </Card>
+
+      {/* On-screen Gate Pass Detail Modal with option to navigate to full page */}
+      <PassDetailModal
+        passId={selectedPassId}
+        open={!!selectedPassId}
+        onClose={() => setSelectedPassId(null)}
+        onChanged={reload}
+      />
     </>
   )
 }

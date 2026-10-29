@@ -6,11 +6,11 @@ import { useAuth } from '../auth.jsx'
 import { Badge, Button, Card, Field, Input, Loading, PageHeader, Select, Table, fmtDateTime } from '../components/ui.jsx'
 import { CameraCapture, ImagePreviewModal } from '../components/CameraCapture.jsx'
 
-const blank = { gatePassId: '', slipNo: '', invoiceNo: '', inTime: '', outTime: '', grossWeight: '', tareWeight: '', photo: '' }
+const blank = { gatePassId: '', partyName: '', material: '', vehicleNo: '', slipNo: '', invoiceNo: '', inTime: '', outTime: '', grossWeight: '', tareWeight: '', photo: '' }
 const toIso = (local) => (local ? new Date(local).toISOString() : null)
 
 export default function Weighbridge() {
-  const { toast, searchQuery } = useAuth()
+  const { user, toast, searchQuery } = useAuth()
   const [searchParams] = useSearchParams()
   const q = searchQuery || searchParams.get('q') || ''
   const [f, setF] = useState(blank)
@@ -26,9 +26,25 @@ export default function Weighbridge() {
   const linked = linkable.find((p) => String(p.id) === String(f.gatePassId))
   const net = f.grossWeight !== '' && f.tareWeight !== '' ? Number(f.grossWeight) - Number(f.tareWeight) : ''
 
+  const onGatePassChange = (gpId) => {
+    if (!gpId) {
+      setF((s) => ({ ...s, gatePassId: '' }))
+      return
+    }
+    const gp = linkable.find((p) => String(p.id) === String(gpId))
+    setF((s) => ({
+      ...s,
+      gatePassId: gpId,
+      partyName: gp?.partyName || s.partyName,
+      material: gp?.firstItem || s.material,
+      vehicleNo: gp?.vehicleNo || s.vehicleNo,
+      invoiceNo: gp?.invoiceNo || s.invoiceNo,
+    }))
+  }
+
   const submit = async () => {
     const e = {}
-    if (!f.gatePassId) e.gatePassId = 'Link a gate pass'
+    if (!f.vehicleNo.trim() && !linked?.vehicleNo) e.vehicleNo = 'Vehicle number is required'
     if (!f.slipNo.trim()) e.slipNo = 'Required'
     if (!f.inTime) e.inTime = 'Required'
     if (!(Number(f.grossWeight) > 0)) e.grossWeight = 'Enter gross weight'
@@ -40,14 +56,23 @@ export default function Weighbridge() {
     setBusy(true)
     try {
       const w = await api.post('/weighbridge', {
-        gatePassId: Number(f.gatePassId), slipNo: f.slipNo.trim(), invoiceNo: f.invoiceNo || null, inTime: toIso(f.inTime), outTime: toIso(f.outTime),
-        grossWeight: Number(f.grossWeight), tareWeight: Number(f.tareWeight), photo: f.photo || null,
+        gatePassId: f.gatePassId ? Number(f.gatePassId) : null,
+        partyName: f.partyName.trim() || linked?.partyName || null,
+        material: f.material.trim() || linked?.firstItem || null,
+        vehicleNo: (f.vehicleNo.trim() || linked?.vehicleNo || '').toUpperCase(),
+        slipNo: f.slipNo.trim(),
+        invoiceNo: f.invoiceNo || null,
+        inTime: toIso(f.inTime),
+        outTime: toIso(f.outTime),
+        grossWeight: Number(f.grossWeight),
+        tareWeight: Number(f.tareWeight),
+        photo: f.photo || null,
       })
-      toast(`Weighment ${w.slipNo} submitted (net ${w.net} kg) — awaiting approval`)
+      toast(w.status === 'Approved' ? `Weighment ${w.slipNo} recorded (net ${w.net} kg) — Approved` : `Weighment ${w.slipNo} submitted (net ${w.net} kg) — awaiting approval`)
       setF(blank)
       entries.reload()
     } catch (err) {
-      setErrors(err.fields)
+      setErrors(err.fields || {})
       toast(err.message, 'error')
     } finally {
       setBusy(false)
@@ -59,14 +84,20 @@ export default function Weighbridge() {
       <PageHeader crumbs={['Store', 'Weighbridge']} title="Weighbridge Entry" subtitle="Matches the Outward Warehouse Weighment Register. Net weight is calculated automatically." />
       <Card>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Linked Gate Pass No." required error={errors.gatePassId}>
-            <Select placeholder={passes.loading ? 'Loading…' : 'Select approved gate pass'} value={f.gatePassId} onChange={(e) => setF((s) => ({ ...s, gatePassId: e.target.value, invoiceNo: linkable.find((p) => String(p.id) === e.target.value)?.invoiceNo || s.invoiceNo }))} options={linkable.map((p) => ({ value: p.id, label: `${p.passNo} — ${p.vehicleNo || ''}` }))} />
+          <Field label="Linked Gate Pass No." hint="Optional — select to autofill, or leave blank for unlinked entry" error={errors.gatePassId}>
+            <Select placeholder={passes.loading ? 'Loading…' : 'None / Standalone Weighment'} value={f.gatePassId} onChange={(e) => onGatePassChange(e.target.value)} options={[{ value: '', label: 'None (Standalone / Direct Weighment)' }, ...linkable.map((p) => ({ value: p.id, label: `${p.passNo} — ${p.vehicleNo || ''}` }))]} />
           </Field>
-          <Field label="Party Name" hint="From the linked gate pass"><Input readOnly value={linked?.partyName || ''} /></Field>
-          <Field label="Description of Material"><Input readOnly value={linked?.firstItem || ''} /></Field>
-          <Field label="Vehicle No."><Input readOnly value={linked?.vehicleNo || ''} /></Field>
-          <Field label="Invoice No."><Input value={f.invoiceNo} onChange={(e) => set('invoiceNo', e.target.value)} /></Field>
-          <Field label="Slip No." required error={errors.slipNo}><Input value={f.slipNo} onChange={(e) => set('slipNo', e.target.value)} /></Field>
+          <Field label="Party Name" hint={f.gatePassId ? 'Autofilled from linked gate pass' : 'Enter party / vendor name'}>
+            <Input value={f.partyName} onChange={(e) => set('partyName', e.target.value)} placeholder="Party / Vendor name" />
+          </Field>
+          <Field label="Description of Material" hint={f.gatePassId ? 'Autofilled from linked gate pass' : 'Enter material description'}>
+            <Input value={f.material} onChange={(e) => set('material', e.target.value)} placeholder="Material description" />
+          </Field>
+          <Field label="Vehicle No." required error={errors.vehicleNo} hint={f.gatePassId ? 'Autofilled from linked pass' : 'e.g. MH-12-AB-1234'}>
+            <Input value={f.vehicleNo} onChange={(e) => set('vehicleNo', e.target.value.toUpperCase())} placeholder="Vehicle number" />
+          </Field>
+          <Field label="Invoice No."><Input value={f.invoiceNo} onChange={(e) => set('invoiceNo', e.target.value)} placeholder="Invoice / DC number" /></Field>
+          <Field label="Slip No." required error={errors.slipNo}><Input value={f.slipNo} onChange={(e) => set('slipNo', e.target.value)} placeholder="Weighbridge slip no." /></Field>
         </div>
         <div className="mt-5 grid gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-5">
           <Field label="In Time" required error={errors.inTime}><Input type="datetime-local" value={f.inTime} onChange={(e) => set('inTime', e.target.value)} /></Field>
@@ -85,7 +116,7 @@ export default function Weighbridge() {
         </div>
 
         <div className="mt-4 flex justify-end">
-          <Button icon={Scale} disabled={busy} onClick={submit}>{busy ? 'Submitting…' : 'Submit Weighment'}</Button>
+          <Button icon={Scale} disabled={busy} onClick={submit}>{busy ? 'Submitting…' : user?.role === 'admin' ? 'Submit Weighment (Direct)' : 'Submit Weighment'}</Button>
         </div>
       </Card>
 
@@ -113,8 +144,8 @@ export default function Weighbridge() {
                     <span className="text-xs text-slate-400">—</span>
                   ),
               },
-              { key: 'gatePassNo', label: 'Gate Pass' },
-              { key: 'partyName', label: 'Party' },
+              { key: 'gatePassNo', label: 'Gate Pass', render: (w) => w.gatePassNo || <span className="text-xs text-slate-400">Standalone</span> },
+              { key: 'partyName', label: 'Party', render: (w) => w.partyName || '—' },
               { key: 'vehicleNo', label: 'Vehicle' },
               { key: 'inTime', label: 'In', render: (w) => fmtDateTime(w.inTime), className: 'whitespace-nowrap' },
               { key: 'gross', label: 'Gross', className: 'text-right' },

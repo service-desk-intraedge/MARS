@@ -1,14 +1,16 @@
 import { Router } from 'express'
 import { one, query, tx } from '../db.js'
-import { addTimeline, approverIds, notify, sendEmails } from '../lib/events.js'
+import { addTimeline, approverIds, audit, notify, sendEmails } from '../lib/events.js'
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js'
 import { idParam, optText, z } from '../lib/validators.js'
 
 const router = Router()
 
 const SELECT = `
-  SELECT w.*, gp.pass_no, v.name AS party_name, wb.name AS weighbridge_name, u.name AS recorded_by_name,
-         (SELECT string_agg(description, ', ' ORDER BY line_no) FROM gate_pass_items WHERE gate_pass_id = gp.id) AS material
+  SELECT w.*, gp.pass_no,
+         COALESCE(v.name, w.party_name) AS party_name,
+         wb.name AS weighbridge_name, u.name AS recorded_by_name,
+         COALESCE((SELECT string_agg(description, ', ' ORDER BY line_no) FROM gate_pass_items WHERE gate_pass_id = gp.id), w.material) AS material
     FROM weighbridge_entries w
     JOIN weighbridges wb ON wb.id = w.weighbridge_id
     JOIN users u ON u.id = w.recorded_by
@@ -70,7 +72,10 @@ router.get('/weighbridges', async (_req, res) => {
 
 const entrySchema = z
   .object({
-    gatePassId: z.coerce.number().int().positive({ message: 'Link a gate pass' }),
+    gatePassId: z.coerce.number().int().positive().optional().nullable(),
+    partyName: optText(200),
+    material: optText(500),
+    vehicleNo: optText(50),
     weighbridgeId: z.coerce.number().int().positive().optional(),
     slipNo: z.string().trim().min(1, 'Slip number is required').max(50),
     invoiceNo: optText(100),
@@ -84,24 +89,49 @@ const entrySchema = z
   .refine((d) => !d.outTime || new Date(d.outTime) >= new Date(d.inTime), { path: ['outTime'], message: 'Out time must be after in time' })
 
 router.post('/', async (req, res) => {
-  if (!req.user.permissions.has('weighbridge')) throw forbidden()
+  if (req.user.role !== 'admin' && !req.user.permissions.has('weighbridge')) throw forbidden()
   const d = parse(entrySchema, req.body)
+  const isDirect = req.user.role === 'admin'
   let mails = []
   const id = await tx(async (db) => {
-    const gp = (await db.query('SELECT id, pass_no, status, deleted_at, vehicle_no, gate_pass_type FROM gate_passes WHERE id = $1', [d.gatePassId])).rows[0]
-    if (!gp || gp.deleted_at) throw badRequest('Linked gate pass not found')
-    if (gp.status !== 'Approved') throw badRequest('Weighment can only be linked to an approved gate pass')
-    if (gp.gate_pass_type === 'STORE') throw badRequest('Store movements are not weighed')
+    let gp = null
+    if (d.gatePassId) {
+      gp = (await db.query('SELECT id, pass_no, status, deleted_at, vehicle_no, gate_pass_type FROM gate_passes WHERE id = $1', [d.gatePassId])).rows[0]
+      if (!gp || gp.deleted_at) throw badRequest('Linked gate pass not found')
+      if (gp.status !== 'Approved') throw badRequest('Weighment can only be linked to an approved gate pass')
+      if (gp.gate_pass_type === 'STORE') throw badRequest('Store movements are not weighed')
+    }
     const wbId = d.weighbridgeId || (await db.query('SELECT id FROM weighbridges WHERE is_active ORDER BY id LIMIT 1')).rows[0]?.id
     if (!wbId) throw badRequest('No active weighbridge configured')
+
+    const vehicleNo = (gp?.vehicle_no || d.vehicleNo || '').trim().toUpperCase()
+    if (!vehicleNo) throw badRequest('Vehicle number is required')
+
     const { rows } = await db.query(
-      `INSERT INTO weighbridge_entries (slip_no, weighbridge_id, gate_pass_id, vehicle_no, invoice_no, in_time, out_time, gross_weight, tare_weight, recorded_by, photo)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-      [d.slipNo, wbId, gp.id, gp.vehicle_no, d.invoiceNo, d.inTime, d.outTime || null, d.grossWeight, d.tareWeight, req.user.id, d.photo || null],
+      `INSERT INTO weighbridge_entries (slip_no, weighbridge_id, gate_pass_id, vehicle_no, invoice_no, in_time, out_time, gross_weight, tare_weight, recorded_by, photo, status, decided_by, decided_at, party_name, material)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+      [
+        d.slipNo, wbId, gp?.id || null, vehicleNo, d.invoiceNo, d.inTime, d.outTime || null, d.grossWeight, d.tareWeight, req.user.id, d.photo || null,
+        isDirect ? 'Approved' : 'Pending', isDirect ? req.user.id : null, isDirect ? new Date() : null,
+        d.partyName || null, d.material || null,
+      ],
     )
-    await addTimeline(db, { entityType: 'weighment', entityId: rows[0].id, event: 'Submitted', actor: req.user })
-    await addTimeline(db, { entityType: 'gate_pass', entityId: gp.id, event: 'Weighed', actor: req.user, remarks: `Slip ${d.slipNo}: net ${d.grossWeight - d.tareWeight} kg` })
-    mails = await notify(db, await approverIds(db), `Weighment ${d.slipNo} for ${gp.pass_no} is awaiting approval`, '/approvals')
+    if (isDirect) {
+      await addTimeline(db, { entityType: 'weighment', entityId: rows[0].id, event: 'Approved', actor: req.user, remarks: 'Direct creation by Super Admin' })
+      if (gp) {
+        await addTimeline(db, { entityType: 'gate_pass', entityId: gp.id, event: 'Weighed', actor: req.user, remarks: `Slip ${d.slipNo}: net ${d.grossWeight - d.tareWeight} kg (Approved)` })
+      }
+      await audit(db, { actor: req.user, action: 'DIRECT_CREATE', entityType: 'weighment', entityRef: d.slipNo, reason: 'Super Admin direct entry', ip: req.ip })
+    } else {
+      await addTimeline(db, { entityType: 'weighment', entityId: rows[0].id, event: 'Submitted', actor: req.user })
+      if (gp) {
+        await addTimeline(db, { entityType: 'gate_pass', entityId: gp.id, event: 'Weighed', actor: req.user, remarks: `Slip ${d.slipNo}: net ${d.grossWeight - d.tareWeight} kg` })
+      }
+      const notifyMsg = gp
+        ? `Weighment ${d.slipNo} for ${gp.pass_no} is awaiting approval`
+        : `Weighment ${d.slipNo} (${vehicleNo}) is awaiting approval`
+      mails = await notify(db, await approverIds(db), notifyMsg, '/approvals')
+    }
     return rows[0].id
   })
   sendEmails(mails)
@@ -109,7 +139,7 @@ router.post('/', async (req, res) => {
 })
 
 router.post('/:id/decision', async (req, res) => {
-  if (!req.user.permissions.has('approvals')) throw forbidden()
+  if (req.user.role !== 'admin' && !req.user.permissions.has('approvals')) throw forbidden()
   const id = idParam(req.params.id)
   const { decision, remarks } = parse(
     z.object({ decision: z.enum(['Approved', 'Rejected']), remarks: optText(500) }).refine((d) => d.decision === 'Approved' || d.remarks, { path: ['remarks'], message: 'Remarks are required to reject' }),
@@ -119,7 +149,7 @@ router.post('/:id/decision', async (req, res) => {
     const w = (await db.query('SELECT status, recorded_by FROM weighbridge_entries WHERE id = $1 FOR UPDATE', [id])).rows[0]
     if (!w) throw notFound('Weighment not found')
     if (w.status !== 'Pending') throw conflict(`Weighment is already ${w.status.toLowerCase()}`)
-    if (w.recorded_by === req.user.id) throw forbidden('You cannot approve a weighment you recorded')
+    if (w.recorded_by === req.user.id && req.user.role !== 'admin') throw forbidden('You cannot approve a weighment you recorded')
     await db.query('UPDATE weighbridge_entries SET status = $1, decided_by = $2, decided_at = now() WHERE id = $3', [decision, req.user.id, id])
     await addTimeline(db, { entityType: 'weighment', entityId: id, event: decision, actor: req.user, remarks })
   })

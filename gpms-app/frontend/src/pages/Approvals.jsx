@@ -85,8 +85,8 @@ function PassQueue({ onChanged, onPreview, q = '' }) {
               <input
                 type="checkbox"
                 className="h-4 w-4"
-                disabled={mine(p)}
-                title={mine(p) ? 'You cannot approve your own request' : ''}
+                disabled={mine(p) && user.role !== 'admin'}
+                title={mine(p) && user.role !== 'admin' ? 'You cannot approve your own request' : ''}
                 checked={checked.includes(p.id)}
                 onClick={(e) => e.stopPropagation()}
                 onChange={() => setChecked((c) => (c.includes(p.id) ? c.filter((x) => x !== p.id) : [...c, p.id]))}
@@ -183,7 +183,7 @@ function PassQueue({ onChanged, onPreview, q = '' }) {
             <Link to={`/pass/${detail.data.id}`} className="mt-3 inline-block text-xs text-brand-600 hover:underline">View full pass details →</Link>
             <div className="mt-5 mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">Approval Timeline</div>
             <Timeline items={detail.data.timeline} />
-            {detail.data.status === 'Pending' && (mine(detail.data) ? <p className="mt-4 text-sm text-slate-500">You raised this request, so another approver must review it.</p> : <DecisionButtons key={detail.data.id} onDecide={decide} busy={busy} />)}
+            {detail.data.status === 'Pending' && (mine(detail.data) && user.role !== 'admin' ? <p className="mt-4 text-sm text-slate-500">You raised this request, so another approver must review it.</p> : <DecisionButtons key={detail.data.id} onDecide={decide} busy={busy} />)}
           </Card>
         )}
       </div>
@@ -235,12 +235,31 @@ function VisitorQueue({ onChanged, onPreview, q = '' }) {
             <dl className="grid flex-1 grid-cols-2 gap-x-3 gap-y-1 text-sm">
               <dt className="text-slate-500 text-xs">Company</dt><dd className="font-medium text-slate-800 text-xs truncate">{v.comingFrom}</dd>
               <dt className="text-slate-500 text-xs">Whom to meet</dt><dd className="font-medium text-slate-800 text-xs truncate">{v.hostName}</dd>
+              <dt className="text-slate-500 text-xs">Visit Type</dt><dd className="text-xs font-semibold text-brand-700">{v.visitType || 'General Visit'}</dd>
               <dt className="text-slate-500 text-xs">Purpose</dt><dd className="text-xs truncate">{v.purpose || '—'}</dd>
               <dt className="text-slate-500 text-xs">Contact</dt><dd className="text-xs">{v.contactNo}</dd>
               <dt className="text-slate-500 text-xs">Laptop</dt><dd className="text-xs truncate">{v.laptopDetails || '—'}</dd>
               <dt className="text-slate-500 text-xs">Requested</dt><dd className="text-xs">{fmtDateTime(v.createdAt)}</dd>
             </dl>
           </div>
+
+          {v.visitType === 'Factory Visit' && (
+            <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50/60 p-2.5 text-xs">
+              <div className="flex items-center gap-1.5 font-bold text-amber-900 mb-1">
+                <span>🏭 Factory Visit Details</span>
+                {v.shoeSize && <span className="ml-auto rounded bg-amber-200/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Shoe Size: {v.shoeSize}</span>}
+              </div>
+              {v.ppeRequirements && (
+                <div className="text-[11px] text-amber-800">
+                  <span className="font-semibold">PPE Required: </span>
+                  {Object.entries(v.ppeRequirements)
+                    .filter(([_, req]) => req)
+                    .map(([item]) => item.replace(/([A-Z])/g, ' $1').replace(/^./, (str) => str.toUpperCase()))
+                    .join(', ') || 'Standard plant PPE'}
+                </div>
+              )}
+            </div>
+          )}
 
           {v.health.hasFlag && (
             <div className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">

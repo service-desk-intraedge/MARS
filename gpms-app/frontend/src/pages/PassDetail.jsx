@@ -25,7 +25,7 @@ export default function PassDetail() {
   if (error) return <ErrorState error={error} onRetry={reload} />
   if (!p) return <Loading />
 
-  const canDecide = can('approvals') && p.status === 'Pending' && !p.deletedAt && p.requester.id !== user.id
+  const canDecide = can('approvals') && p.status === 'Pending' && !p.deletedAt && (p.requester.id !== user.id || user.role === 'admin')
 
   const decide = async (decision) => {
     if (decision === 'Rejected' && !remarks.trim()) return toast('Remarks are required to reject', 'error')
@@ -231,7 +231,7 @@ export default function PassDetail() {
               </div>
             </Card>
           )}
-          {can('approvals') && p.status === 'Pending' && p.requester.id === user.id && (
+          {can('approvals') && p.status === 'Pending' && p.requester.id === user.id && user.role !== 'admin' && (
             <Card><p className="text-sm text-slate-500">You raised this request, so another approver must review it.</p></Card>
           )}
           <Card title="Approval Timeline">

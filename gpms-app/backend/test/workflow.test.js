@@ -232,6 +232,47 @@ describe('role scoping and elevated access', () => {
     assert.ok(auditLog.some((a) => a.action === 'DIRECT_CREATE' && a.entityRef === res.body.passNo))
   })
 
+  test('super admin direct creation: store movement and weighbridge are auto-approved without approvals', async () => {
+    const stm = await admin.post('/api/v1/gate-passes', {
+      type: 'STORE',
+      fromLocation: 'Ward B',
+      toLocation: 'Ward A',
+      movementType: 'Issue',
+      items: [{ description: 'Internal Spare Parts', uom: 'Nos', quantity: 10, approxValue: 850 }],
+    })
+    assert.equal(stm.status, 201)
+    assert.equal(stm.body.status, 'Approved')
+    assert.equal(stm.body.isDirectEntry, true)
+
+    const nrgpPass = (await admin.post('/api/v1/gate-passes', nrgp({ directReason: 'Admin weigh test' }))).body
+    const wb = await admin.post('/api/v1/weighbridge', {
+      gatePassId: nrgpPass.id,
+      slipNo: `WB-ADMIN-${Date.now()}`,
+      inTime: new Date().toISOString(),
+      grossWeight: 15000,
+      tareWeight: 10000,
+    })
+    assert.equal(wb.status, 201)
+    assert.equal(wb.body.status, 'Approved')
+    assert.equal(wb.body.net, 5000)
+
+    // Unlinked / standalone weighment (no gate pass)
+    const wbStandalone = await admin.post('/api/v1/weighbridge', {
+      vehicleNo: 'TS-09-XY-9999',
+      partyName: 'Direct Scrap Buyer Ltd',
+      material: 'Industrial Scrap Metal',
+      slipNo: `WB-STANDALONE-${Date.now()}`,
+      inTime: new Date().toISOString(),
+      grossWeight: 22000,
+      tareWeight: 14000,
+    })
+    assert.equal(wbStandalone.status, 201)
+    assert.equal(wbStandalone.body.status, 'Approved')
+    assert.equal(wbStandalone.body.gatePassId, null)
+    assert.equal(wbStandalone.body.net, 8000)
+    assert.equal(wbStandalone.body.partyName, 'Direct Scrap Buyer Ltd')
+  })
+
   test('delete is soft, needs a reason, and blocks gate movement', async () => {
     const p = (await store.post('/api/v1/gate-passes', nrgp({ directReason: 'Correction entry', sealNo: null }))).body
     assert.equal((await store.del(`/api/v1/gate-passes/${p.id}`, {})).status, 400)

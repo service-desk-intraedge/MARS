@@ -39,6 +39,9 @@ export async function authenticate(req, _res, next) {
   )
   if (!user || !user.is_active) return next(unauthorized('Account is inactive'))
   user.permissions = await permissionsForRole(user.role_id)
+  if (user.role === 'admin') {
+    user.permissions.has = () => true
+  }
   req.user = user
   next()
 }
@@ -47,7 +50,7 @@ export async function authenticate(req, _res, next) {
 export const requirePermission =
   (...screens) =>
   (req, _res, next) =>
-    screens.some((s) => req.user.permissions.has(s)) ? next() : next(forbidden())
+    req.user?.role === 'admin' || screens.some((s) => req.user?.permissions?.has(s)) ? next() : next(forbidden())
 
 /** Roles that may see every gate pass plant-wide; everyone else only sees their own. */
 export const PLANT_WIDE_ROLES = new Set(['approver', 'security', 'store', 'admin'])

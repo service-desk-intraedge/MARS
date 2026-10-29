@@ -19,11 +19,7 @@ export const REGISTERS_META = [
   { gate: 'Gate 1', category: 'Manpower', subcategory: 'BIW In Out', table: 'biw_in_out_registers' },
   { gate: 'Gate 2', category: 'Manpower', subcategory: 'Associate In Out', table: 'associate_in_out_registers' },
   { gate: 'Gate 2', category: 'Manpower', subcategory: 'V5 Contract Associate', table: 'v5_contract_associate_registers' },
-  { gate: 'Gate 2', category: 'Security', subcategory: 'Visitors', table: 'visitors_registers' },
   { gate: 'Gate 2', category: 'Movement', subcategory: 'Driver In Out', table: 'driver_in_out_registers' },
-  { gate: 'Gate 2', category: 'Material', subcategory: 'General Inward', table: 'general_inward_registers' },
-  { gate: 'Gate 2', category: 'Material', subcategory: 'NRGP', table: 'nrgp_registers' },
-  { gate: 'Gate 2', category: 'Material', subcategory: 'RGP', table: 'rgp_registers' },
   { gate: 'Gate 2', category: 'Security', subcategory: 'Sample', table: 'sample_registers' },
   { gate: 'Gate 2', category: 'Security', subcategory: 'Alcohol Test', table: 'alcohol_registers' },
   { gate: 'Gate 2', category: 'Security', subcategory: 'Trade', table: 'trade_registers' },
@@ -1843,7 +1839,10 @@ router.get('/', authorize('gate_registers'), async (req, res) => {
       gate: z.string().optional(),
       category: z.string().optional(),
       subcategory: z.string().optional(),
-      limit: z.coerce.number().int().min(1).max(500).default(50),
+      from: z.string().optional(),
+      to: z.string().optional(),
+      createdBy: z.string().optional(),
+      limit: z.coerce.number().int().min(1).max(1000).default(200),
     }),
     req.query,
   )
@@ -1852,15 +1851,29 @@ router.get('/', authorize('gate_registers'), async (req, res) => {
   const params = []
   const add = (sql, v) => (params.push(v), where.push(sql.replace('?', `$${params.length}`)))
 
-  if (q.gate) add('gate = ?', q.gate)
+  if (q.gate && q.gate !== 'All Gates') add('t.gate = ?', q.gate)
 
   const meta = REGISTERS_META.find(r => r.subcategory === q.subcategory)
   if (!meta) return res.json({ data: [] })
 
   const tableName = meta.table
 
+  if (q.from) add('t.created_at >= ?', new Date(q.from))
+  if (q.to) {
+    const toDate = new Date(q.to)
+    if (q.to.length <= 10) toDate.setHours(23, 59, 59, 999)
+    add('t.created_at <= ?', toDate)
+  }
+  if (q.createdBy && q.createdBy !== 'All' && q.createdBy !== 'All Users') {
+    add('u.name = ?', q.createdBy)
+  }
+
   const { rows } = await query(
-    `SELECT * FROM ${tableName} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ${q.limit}`,
+    `SELECT t.*, u.name AS recorded_by_name, u.email AS recorded_by_email 
+     FROM ${tableName} t 
+     LEFT JOIN users u ON u.id = t.recorded_by 
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''} 
+     ORDER BY t.id DESC LIMIT ${q.limit}`,
     params,
   )
   res.json({ data: rows })
@@ -1882,8 +1895,16 @@ router.post('/', authorize('gate_registers'), async (req, res) => {
 
   for (const col of tableSchema) {
     if (fields[col.name] !== undefined && fields[col.name] !== '') {
+      let val = fields[col.name]
+      // If a time string (HH:mm or HH:mm:ss) was selected for a timestamptz column, convert to ISO date-time
+      if (typeof val === 'string' && /^\d{2}:\d{2}(:\d{2})?$/.test(val) && (col.type === 'timestamptz' || col.type === 'timestamp')) {
+        const [hh, mm, ss] = val.split(':')
+        const d = new Date()
+        d.setHours(parseInt(hh, 10), parseInt(mm, 10), ss ? parseInt(ss, 10) : 0, 0)
+        val = d.toISOString()
+      }
       insertFields.push(col.name)
-      insertParams.push(fields[col.name])
+      insertParams.push(val)
     }
   }
 
@@ -1892,17 +1913,8 @@ router.post('/', authorize('gate_registers'), async (req, res) => {
     insertParams.push(fields.photo)
   }
 
-  // add hardcoded event_at or register_date if they exist in DB schema but aren't filled
-  // well, some tables use event_at, some use register_date
-  // Let's just blindly insert them if they don't have defaults, wait Postgres will use defaults or throw.
-  // Actually, event_at / register_date are NOT NULL without DEFAULT in 005. Let's add them.
-  if (code.includes('event_at timestamptz NOT NULL')) {
-     // We can just rely on the fact that if a table has event_at, it should be set to now()
-  }
-
   try {
-    // Check if table has event_at or register_date by reading SCHEMA keys? No, SCHEMA excludes them.
-    // Let's just do a generic check via query
+    // Check if table has event_at or register_date by reading columns from information_schema
     const { rows: cols } = await query(`SELECT column_name FROM information_schema.columns WHERE table_name = $1`, [meta.table]);
     const colNames = cols.map(c => c.column_name);
     if (colNames.includes('event_at') && !insertFields.includes('event_at')) {
@@ -1916,6 +1928,17 @@ router.post('/', authorize('gate_registers'), async (req, res) => {
     if (colNames.includes('in_at') && !insertFields.includes('in_at')) {
       insertFields.push('in_at');
       insertParams.push(new Date());
+    }
+
+    // Capture security signature/name from logged-in personnel if field exists in table but was not provided
+    for (const colName of colNames) {
+      if (
+        (colName === 'security_signature' || colName.startsWith('security_signature_') || colName.startsWith('security_name_')) &&
+        !insertFields.includes(colName)
+      ) {
+        insertFields.push(colName)
+        insertParams.push(req.user.name || 'Security')
+      }
     }
 
     const valuesStr = insertParams.map((_, i) => `$${i + 1}`).join(', ')
@@ -1940,8 +1963,6 @@ router.post('/:id/checkout', authorize('gate_registers'), async (req, res) => {
   res.json(rows[0])
 })
 
-router.get('/meta', (req, res, next) => { console.log('META PRE-HANDLER', req.path); next(); });
 router.get('/meta', authorize('gate_registers'), (req, res) => {
-  console.log('HIT META'); res.json({ registers: REGISTERS_META, schema: SCHEMA })
+  res.json({ registers: REGISTERS_META, schema: SCHEMA })
 })
-console.log('RESTARTING NODEMON');

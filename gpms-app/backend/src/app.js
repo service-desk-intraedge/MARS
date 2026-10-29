@@ -15,6 +15,7 @@ import mastersRouter from './routes/masters.js'
 import { publicRouter as publicVisitorRouter, router as visitorRouter } from './routes/visitors.js'
 import weighbridgeRouter from './routes/weighbridge.js'
 import { router as registersRouter, REGISTERS_META, SCHEMA } from './routes/registers.js'
+import { aiRouter } from '../../middleware/index.js'
 
 export function createApp() {
   const app = express()
@@ -50,6 +51,7 @@ export function createApp() {
   v1.use('/roles', rolesRouter)
   v1.use('/audit', auditRouter)
   v1.use('/dashboard', dashboardRouter)
+  v1.use('/ai', aiRouter)
   v1.use('/reports', reportsRouter)
   v1.use('/notifications', notificationsRouter)
   app.use('/api/v1', v1)

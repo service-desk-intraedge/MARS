@@ -32,6 +32,7 @@ export default function PassForm() {
   const [params] = useSearchParams()
   const direct = params.get('direct') === '1'
   const { user, can, toast } = useAuth()
+  const isDirect = direct || (user?.role === 'admin' && type === 'STORE')
   const navigate = useNavigate()
   const meta = PASS_TYPES[type]
   const isVendor = user.role === 'vendor'
@@ -62,7 +63,7 @@ export default function PassForm() {
   }, [existing.data, type])
 
   if (!meta) return <Card>Unknown gate pass type.</Card>
-  if (direct ? !can('direct') : !can(type)) return <Card>You do not have permission to raise this request.</Card>
+  if (user?.role !== 'admin' && (direct ? !can('direct') : !can(type))) return <Card>You do not have permission to raise this request.</Card>
   if (existing.error) return <ErrorState error={existing.error} />
   if (id && !existing.data) return <Loading />
   if (existing.data && (existing.data.requester.id !== user.id || existing.data.status !== 'Rejected'))
@@ -114,7 +115,7 @@ export default function PassForm() {
     expectedReturnDate: type === 'RGP' ? f.expectedReturnDate : null,
     inwardDate: type === 'INWARD' ? f.inwardDate : null,
     items: f.items.map((it) => ({ ...it, materialId: it.materialId ? Number(it.materialId) : null, quantity: Number(it.quantity), approxValue: Number(it.approxValue) })),
-    directReason: direct ? reason : null,
+    directReason: direct ? reason : (isDirect ? (reason || 'Direct Store Movement by Super Admin') : null),
   })
 
   const submit = async () => {
@@ -127,7 +128,7 @@ export default function PassForm() {
         files.forEach((file) => fd.append('files', file))
         await api.upload(`/gate-passes/${saved.id}/attachments`, fd).catch((err) => toast(`Saved, but attachments failed: ${err.message}`, 'error'))
       }
-      toast(existing.data ? `${saved.passNo} resubmitted for approval` : direct ? `${saved.passNo} created (direct entry, audit logged)` : `${saved.passNo} submitted — awaiting approval`)
+      toast(existing.data ? `${saved.passNo} resubmitted for approval` : isDirect ? `${saved.passNo} created (direct entry, approved)` : `${saved.passNo} submitted — awaiting approval`)
       navigate(`/pass/${saved.id}`)
     } catch (err) {
       setErrors(err.fields)
@@ -216,8 +217,8 @@ export default function PassForm() {
     <>
       <PageHeader
         crumbs={[meta.short, existing.data ? 'Amend' : 'Create']}
-        title={`${existing.data ? `Amend ${existing.data.passNo}` : `${direct ? 'Direct' : 'Create'} ${meta.label}`}`}
-        subtitle={direct ? 'Elevated access — approved immediately and written to the audit log.' : existing.data ? `Rejected: “${existing.data.decisionRemarks}”. Fix the details and resubmit.` : 'Fields match the existing paper register.'}
+        title={`${existing.data ? `Amend ${existing.data.passNo}` : `${isDirect ? 'Direct' : 'Create'} ${meta.label}`}`}
+        subtitle={isDirect ? 'Elevated access — approved immediately and written to the audit log.' : existing.data ? `Rejected: “${existing.data.decisionRemarks}”. Fix the details and resubmit.` : 'Fields match the existing paper register.'}
         actions={<Button tone="secondary" icon={X} onClick={() => navigate(-1)}>Cancel</Button>}
       />
 
@@ -412,7 +413,7 @@ export default function PassForm() {
                 ['Invoice No.', f.invoiceNo],
                 f.sealNo && ['Seal No.', f.sealNo],
                 ['Attachments', files.length ? files.map((x) => x.name).join(', ') : 'None'],
-                ['Approved by', direct ? `${user.name} (Direct Entry)` : 'Blank until Approver acts'],
+                ['Approved by', isDirect ? `${user.name} (Direct Entry)` : 'Blank until Approver acts'],
               ]
                 .filter(Boolean)
                 .map(([k, v]) => (
@@ -447,8 +448,8 @@ export default function PassForm() {
         {step < 4 ? (
           <Button onClick={() => validate(step) && setStep(step + 1)}>Continue <ArrowRight size={16} /></Button>
         ) : (
-          <Button tone={direct ? 'success' : 'primary'} icon={direct ? Zap : Check} disabled={busy} onClick={submit}>
-            {busy ? 'Saving…' : existing.data ? 'Resubmit for Approval' : direct ? 'Create Gate Pass (Direct)' : 'Submit for Approval'}
+          <Button tone={isDirect ? 'success' : 'primary'} icon={isDirect ? Zap : Check} disabled={busy} onClick={submit}>
+            {busy ? 'Saving…' : existing.data ? 'Resubmit for Approval' : isDirect ? `Create ${type === 'STORE' ? 'Store Movement' : 'Gate Pass'} (Direct)` : 'Submit for Approval'}
           </Button>
         )}
       </div>

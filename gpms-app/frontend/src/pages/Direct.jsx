@@ -1,13 +1,16 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowDownToLine, ArrowLeftRight, FileOutput, FileX, ShieldAlert, Undo2 } from 'lucide-react'
 import { useApi } from '../api.js'
 import { PASS_TYPES } from '../constants.js'
 import { Badge, Card, Loading, PageHeader, Table, fmtDateTime } from '../components/ui.jsx'
+import { PassDetailModal } from '../components/PassDetailModal.jsx'
 
 const TYPES = [['NRGP', FileOutput], ['RGP', Undo2], ['SCRAP', FileX], ['INWARD', ArrowDownToLine], ['STORE', ArrowLeftRight]]
 
 export default function Direct() {
   const navigate = useNavigate()
+  const [selectedPassId, setSelectedPassId] = useState(null)
   const direct = useApi('/gate-passes?direct=true&limit=50')
   const deleted = useApi('/gate-passes?onlyDeleted=true&limit=50')
 
@@ -33,9 +36,24 @@ export default function Direct() {
             <Table
               rows={direct.data.data}
               empty="No direct entries yet"
-              onRowClick={(p) => navigate(`/pass/${p.id}`)}
+              onRowClick={(p) => setSelectedPassId(p.id)}
               columns={[
-                { key: 'passNo', label: 'Pass No.', render: (p) => <span className="font-semibold">{p.passNo}</span> },
+                {
+                  key: 'passNo',
+                  label: 'Pass No.',
+                  render: (p) => (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedPassId(p.id)
+                      }}
+                      className="font-semibold text-brand-600 hover:text-brand-800 hover:underline cursor-pointer text-left"
+                    >
+                      {p.passNo}
+                    </button>
+                  ),
+                },
                 { key: 'requester', label: 'Created by', render: (p) => p.requester.name },
                 { key: 'createdAt', label: 'When', render: (p) => fmtDateTime(p.createdAt) },
                 { key: 's', label: '', render: () => <Badge tone="Direct">Direct</Badge> },
@@ -48,9 +66,24 @@ export default function Direct() {
             <Table
               rows={deleted.data.data}
               empty="No deleted passes"
-              onRowClick={(p) => navigate(`/pass/${p.id}`)}
+              onRowClick={(p) => setSelectedPassId(p.id)}
               columns={[
-                { key: 'passNo', label: 'Pass No.', render: (p) => <span className="font-semibold">{p.passNo}</span> },
+                {
+                  key: 'passNo',
+                  label: 'Pass No.',
+                  render: (p) => (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedPassId(p.id)
+                      }}
+                      className="font-semibold text-brand-600 hover:text-brand-800 hover:underline cursor-pointer text-left"
+                    >
+                      {p.passNo}
+                    </button>
+                  ),
+                },
                 { key: 'deletedAt', label: 'Deleted', render: (p) => fmtDateTime(p.deletedAt) },
                 { key: 'deleteReason', label: 'Reason' },
               ]}
@@ -58,6 +91,13 @@ export default function Direct() {
           )}
         </Card>
       </div>
+
+      <PassDetailModal
+        passId={selectedPassId}
+        open={!!selectedPassId}
+        onClose={() => setSelectedPassId(null)}
+        onChanged={() => { direct.reload(); deleted.reload() }}
+      />
     </>
   )
 }

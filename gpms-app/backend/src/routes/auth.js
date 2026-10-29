@@ -20,7 +20,12 @@ export async function profile(userId) {
        FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = $1`,
     [userId],
   )
-  return { id: u.id, name: u.name, email: u.email, department: u.department, phone: u.phone, vendorId: u.vendor_id, role: u.role, roleName: u.role_name, permissions: u.permissions || [], gatePermissions: u.gate_permissions || [] }
+  let permissions = u.permissions || []
+  if (u.role === 'admin') {
+    const screens = await query('SELECT code FROM screens')
+    permissions = screens.rows.map((s) => s.code)
+  }
+  return { id: u.id, name: u.name, email: u.email, department: u.department, phone: u.phone, vendorId: u.vendor_id, role: u.role, roleName: u.role_name, permissions, gatePermissions: u.gate_permissions || [] }
 }
 
 /** Creates a single-use, 1-hour reset token and returns the link. */

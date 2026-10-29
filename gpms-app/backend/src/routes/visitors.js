@@ -24,6 +24,10 @@ const toVisitor = (r) => ({
   comingFrom: r.coming_from,
   hostName: r.host_name,
   purpose: r.purpose,
+  visitType: r.visit_type || (r.purpose?.includes('Factory Visit') ? 'Factory Visit' : 'General Visit'),
+  shoeSize: r.shoe_size || null,
+  ppeRequirements: r.ppe_requirements || null,
+  safetyChecklist: r.safety_checklist || null,
   laptopDetails: r.laptop_details,
   status: r.status,
   decidedBy: r.decided_by_name,
@@ -54,6 +58,10 @@ const applySchema = z
     comingFrom: z.string().trim().min(1, 'Company is required').max(150),
     hostName: z.string().trim().min(1, 'Whom to meet is required').max(100),
     purpose: optText(300),
+    visitType: z.enum(['General Visit', 'Factory Visit']).optional().default('General Visit'),
+    shoeSize: z.string().optional().nullable(),
+    ppeRequirements: z.any().optional().nullable(),
+    safetyChecklist: z.any().optional().nullable(),
     laptopDetails: optText(150),
     photo: z.string().optional().nullable(),
     health: z.object({
@@ -84,9 +92,24 @@ publicRouter.post('/visitors', limiter, async (req, res) => {
     const no = await nextDocumentNo(db, 'VIS')
     const host = (await db.query('SELECT id FROM users WHERE lower(name) = lower($1) AND is_active LIMIT 1', [d.hostName])).rows[0]
     const { rows } = await db.query(
-      `INSERT INTO visitor_gate_passes (pass_no, access_token, visitor_name, contact_no, coming_from, host_user_id, host_name, purpose, laptop_details, photo)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-      [no, accessToken, d.name, d.contactNo, d.comingFrom, host?.id || null, d.hostName, d.purpose, d.laptopDetails, d.photo || null],
+      `INSERT INTO visitor_gate_passes (pass_no, access_token, visitor_name, contact_no, coming_from, host_user_id, host_name, purpose, laptop_details, photo, visit_type, shoe_size, ppe_requirements, safety_checklist)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+      [
+        no,
+        accessToken,
+        d.name,
+        d.contactNo,
+        d.comingFrom,
+        host?.id || null,
+        d.hostName,
+        d.purpose,
+        d.laptopDetails,
+        d.photo || null,
+        d.visitType || 'General Visit',
+        d.shoeSize || null,
+        d.ppeRequirements ? JSON.stringify(d.ppeRequirements) : null,
+        d.safetyChecklist ? JSON.stringify(d.safetyChecklist) : null,
+      ],
     )
     const id = rows[0].id
     const h = d.health

@@ -198,8 +198,11 @@ async function assertActiveVendor(db, vendorId) {
 router.post('/', async (req, res) => {
   const d = parse(gatePassSchema, req.body)
   const user = req.user
-  const direct = !!d.directReason
-  if (direct ? !user.permissions.has('direct') : !user.permissions.has(d.type)) throw forbidden()
+  const isAdminStore = user.role === 'admin' && d.type === 'STORE'
+  const direct = !!d.directReason || isAdminStore
+  if (user.role !== 'admin') {
+    if (direct ? !user.permissions.has('direct') : !user.permissions.has(d.type)) throw forbidden()
+  }
   if (user.role === 'vendor') {
     if (d.type !== 'INWARD') throw forbidden('Registered persons can only raise Inward requests')
     d.vendorId = user.vendor_id
@@ -222,8 +225,9 @@ router.post('/', async (req, res) => {
     const newId = rows[0].id
     await writeTypeDetails(db, newId, d)
     if (direct) {
-      await addTimeline(db, { entityType: 'gate_pass', entityId: newId, event: 'DirectEntry', actor: user, remarks: d.directReason })
-      await audit(db, { actor: user, action: 'DIRECT_CREATE', entityType: 'gate_pass', entityRef: passNo, reason: d.directReason, ip: req.ip })
+      const reason = d.directReason || (isAdminStore ? 'Super Admin direct store movement' : 'Direct entry')
+      await addTimeline(db, { entityType: 'gate_pass', entityId: newId, event: 'DirectEntry', actor: user, remarks: reason })
+      await audit(db, { actor: user, action: 'DIRECT_CREATE', entityType: d.type === 'STORE' ? 'store_movement' : 'gate_pass', entityRef: passNo, reason, ip: req.ip })
     } else {
       await addTimeline(db, { entityType: 'gate_pass', entityId: newId, event: 'Submitted', actor: user })
       mails = await notify(db, await approverIds(db), `${passNo} from ${user.name} is awaiting your approval`, `/pass/${newId}`)
@@ -298,7 +302,7 @@ async function decideOne(db, id, { decision, remarks }, user) {
   const cur = (await db.query('SELECT id, pass_no, status, requester_id, deleted_at, gate_pass_type FROM gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
   if (!cur || cur.deleted_at) throw notFound(`Gate pass ${id} not found`)
   if (cur.status !== 'Pending') throw conflict(`${cur.pass_no} is already ${cur.status.toLowerCase()}`)
-  if (cur.requester_id === user.id) throw forbidden(`You cannot approve your own request (${cur.pass_no})`)
+  if (cur.requester_id === user.id && user.role !== 'admin') throw forbidden(`You cannot approve your own request (${cur.pass_no})`)
   const gate = decision === 'Approved' && cur.gate_pass_type !== 'STORE' ? 'AwaitingGate' : 'NotReady'
   await db.query(
     `UPDATE gate_passes SET status=$1, gate_status=$2, approved_by=$3, decided_at=now(), decision_remarks=$4, updated_at=now() WHERE id=$5`,
@@ -341,7 +345,7 @@ router.delete('/:id', async (req, res) => {
     if (cur.deleted_at) throw conflict('Gate pass is already deleted')
     await db.query('UPDATE gate_passes SET deleted_at = now(), deleted_by = $1, delete_reason = $2, updated_at = now() WHERE id = $3', [req.user.id, reason, id])
     await addTimeline(db, { entityType: 'gate_pass', entityId: id, event: 'Deleted', actor: req.user, remarks: reason })
-    await audit(db, { actor: req.user, action: 'DELETE', entityType: 'gate_pass', entityRef: cur.pass_no, reason, ip: req.ip })
+    await audit(db, { actor: req.user, action: 'DELETE', entityType: cur.gate_pass_type === 'STORE' ? 'store_movement' : 'gate_pass', entityRef: cur.pass_no, reason, ip: req.ip })
   })
   res.json({ ok: true })
 })

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CheckCircle2, Clock, ShieldAlert } from 'lucide-react'
+import { CheckCircle2, Clock, ShieldAlert, HardHat, CheckSquare } from 'lucide-react'
 import { api } from '../api.js'
-import { Badge, Button, Card, Field, Input, Textarea } from '../components/ui.jsx'
+import { Badge, Button, Card, Field, Input, Select, Textarea } from '../components/ui.jsx'
 import { CameraCapture } from '../components/CameraCapture.jsx'
 
 const QUESTIONS = [
@@ -13,7 +13,55 @@ const QUESTIONS = [
   ['typhoidHistory', 'Suffered from Typhoid / Paratyphoid fever?'],
 ]
 
-const blank = { name: '', contactNo: '', comingFrom: '', hostName: '', purpose: '', laptopDetails: '', photo: '', health: Object.fromEntries(QUESTIONS.map(([k]) => [k, null])), details: '', gmpAcknowledged: false, signatureName: '' }
+const SHOE_SIZES = ['5', '6', '7', '8', '9', '10', '11', '12']
+
+const PPE_ITEMS = [
+  { key: 'safetyShoes', label: 'Safety Shoes' },
+  { key: 'safetyHelmet', label: 'Safety Helmet' },
+  { key: 'safetyGoggles', label: 'Safety Goggles / Glasses' },
+  { key: 'highVisVest', label: 'High-Visibility Safety Vest' },
+  { key: 'earPlugs', label: 'Ear Protection / Ear Plugs' },
+  { key: 'hairNet', label: 'Hair Net / Beard Cover (GMP)' },
+]
+
+const FACTORY_CHECKLIST = [
+  { key: 'escortRequired', label: 'Visitor must be escorted by MARS host at all times inside production areas' },
+  { key: 'noLooseJewelry', label: 'No loose jewelry, watches, rings, or loose items allowed in factory' },
+  { key: 'noPhotography', label: 'No photography or recording without special authorization' },
+  { key: 'designatedWalkways', label: 'Walk only along designated pedestrian walkways and adhere to plant speed limits' },
+  { key: 'emergencyEvac', label: 'In case of alarm, follow host immediately to the designated assembly point' },
+]
+
+const blank = {
+  name: '',
+  contactNo: '',
+  comingFrom: '',
+  hostName: '',
+  purpose: 'General Visit',
+  customPurpose: '',
+  shoeSize: '8',
+  ppe: {
+    safetyShoes: true,
+    safetyHelmet: true,
+    safetyGoggles: true,
+    highVisVest: true,
+    earPlugs: false,
+    hairNet: true,
+  },
+  checklist: {
+    escortRequired: false,
+    noLooseJewelry: false,
+    noPhotography: false,
+    designatedWalkways: false,
+    emergencyEvac: false,
+  },
+  laptopDetails: '',
+  photo: '',
+  health: Object.fromEntries(QUESTIONS.map(([k]) => [k, null])),
+  details: '',
+  gmpAcknowledged: false,
+  signatureName: '',
+}
 
 // Public screen: visitors reach it by scanning the QR code at the gate. No login.
 export default function VisitorApply() {
@@ -122,6 +170,13 @@ export default function VisitorApply() {
     if (!f.comingFrom.trim()) er.comingFrom = 'Required'
     if (!f.hostName.trim()) er.hostName = 'Required'
     if (!f.photo) er.photo = 'Photo of visitor is required'
+    if (f.purpose === 'Factory Visit') {
+      if (!f.shoeSize) er.shoeSize = 'Please specify safety shoe size'
+      const unacknowledged = FACTORY_CHECKLIST.filter((item) => !f.checklist[item.key])
+      if (unacknowledged.length > 0) {
+        er.checklist = 'All safety and GMP checklist points must be confirmed for factory entry'
+      }
+    }
     QUESTIONS.forEach(([k]) => f.health[k] === null && (er[`health.${k}`] = 'Please answer'))
     if (anyYes && !f.details.trim()) er['health.details'] = 'Please give brief details'
     setErrors(er)
@@ -152,12 +207,20 @@ export default function VisitorApply() {
     if (Object.keys(er).length) return
     setBusy(true)
     try {
+      const fullPurpose = f.purpose === 'Factory Visit' 
+        ? (f.customPurpose?.trim() ? `Factory Visit - ${f.customPurpose.trim()}` : 'Factory Visit')
+        : (f.customPurpose?.trim() ? `General Visit - ${f.customPurpose.trim()}` : 'General Visit')
+
       const res = await api.post('/public/visitors', {
         name: f.name,
         contactNo: f.contactNo,
         comingFrom: f.comingFrom,
         hostName: f.hostName,
-        purpose: f.purpose || null,
+        purpose: fullPurpose,
+        visitType: f.purpose,
+        shoeSize: f.purpose === 'Factory Visit' ? f.shoeSize : null,
+        ppeRequirements: f.purpose === 'Factory Visit' ? f.ppe : null,
+        safetyChecklist: f.purpose === 'Factory Visit' ? f.checklist : null,
         laptopDetails: f.laptopDetails || null,
         photo: f.photo || null,
         health: { ...f.health, details: f.details || null },
@@ -250,9 +313,144 @@ export default function VisitorApply() {
                 <Field label="Contact No." required error={errors.contactNo}><Input inputMode="numeric" autoComplete="tel" value={f.contactNo} onChange={(e) => set('contactNo', e.target.value.replace(/\D/g, '').slice(0, 10))} /></Field>
                 <Field label="Coming From (Company)" required error={errors.comingFrom}><Input autoComplete="organization" value={f.comingFrom} onChange={(e) => set('comingFrom', e.target.value)} /></Field>
                 <Field label="Whom to Meet" required error={errors.hostName} hint="Full name of the MARS employee"><Input value={f.hostName} onChange={(e) => set('hostName', e.target.value)} /></Field>
-                <Field label="Purpose" error={errors.purpose}><Input value={f.purpose} onChange={(e) => set('purpose', e.target.value)} /></Field>
+                <Field label="Purpose of Visit" required error={errors.purpose}>
+                  <Select
+                    value={f.purpose}
+                    onChange={(e) => set('purpose', e.target.value)}
+                    options={[
+                      { value: 'General Visit', label: 'General Visit' },
+                      { value: 'Factory Visit', label: 'Factory Visit' },
+                    ]}
+                  />
+                </Field>
+                <Field label="Specific Purpose / Notes" hint="Optional meeting details">
+                  <Input
+                    placeholder={f.purpose === 'Factory Visit' ? 'e.g. Line Inspection, Machine Maintenance' : 'e.g. Official Meeting, Discussion'}
+                    value={f.customPurpose}
+                    onChange={(e) => set('customPurpose', e.target.value)}
+                  />
+                </Field>
                 <Field label="Laptop (make / serial no.)" hint="Leave blank if none"><Input value={f.laptopDetails} onChange={(e) => set('laptopDetails', e.target.value)} /></Field>
               </div>
+
+              {/* Conditional Factory Visit Section: PPE & Checklist */}
+              {f.purpose === 'Factory Visit' && (
+                <div className="mt-5 rounded-2xl border-2 border-brand-200 bg-linear-to-br from-brand-50/50 via-white to-amber-50/30 p-5 shadow-xs">
+                  <div className="mb-4 flex items-center gap-2.5 border-b border-brand-100 pb-3">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white shadow-xs">
+                      <HardHat size={20} />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900">Factory Visit Requirements & PPE Provisioning</h3>
+                      <p className="text-xs text-slate-500">Specify visitor shoe size for safety footwear, select required PPE gear, and complete the plant safety checklist.</p>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-5 md:grid-cols-2">
+                    {/* Shoe Size & PPE Section */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                      <div className="mb-3">
+                        <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                          Visitor Safety Shoe Size <span className="text-rose-500">*</span>
+                        </label>
+                        <p className="text-xs text-slate-500 mb-2">Select UK/India shoe size so security can arrange safety shoes.</p>
+                        <div className="grid grid-cols-4 gap-2">
+                          {SHOE_SIZES.map((size) => (
+                            <button
+                              key={size}
+                              type="button"
+                              onClick={() => set('shoeSize', size)}
+                              className={`rounded-lg py-2 text-center text-sm font-semibold transition-all ${
+                                f.shoeSize === size
+                                  ? 'bg-brand-600 text-white shadow-xs ring-2 ring-brand-500'
+                                  : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              Size {size}
+                            </button>
+                          ))}
+                        </div>
+                        {errors.shoeSize && <p className="mt-1 text-xs text-rose-600">{errors.shoeSize}</p>}
+                      </div>
+
+                      <div className="border-t border-slate-100 pt-3">
+                        <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block mb-1">
+                          Required PPE Gear for Visitor
+                        </label>
+                        <p className="text-xs text-slate-500 mb-2.5">Check the protective equipment required for this entry:</p>
+                        <div className="space-y-2">
+                          {PPE_ITEMS.map((item) => (
+                            <label
+                              key={item.key}
+                              className="flex items-center gap-2.5 rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs font-medium text-slate-700 cursor-pointer hover:bg-slate-100/70 transition-colors"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={!!f.ppe[item.key]}
+                                onChange={(e) =>
+                                  setF((s) => ({
+                                    ...s,
+                                    ppe: { ...s.ppe, [item.key]: e.target.checked },
+                                  }))
+                                }
+                                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                              />
+                              <span>{item.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Factory Checklist Section */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-center gap-2 mb-1">
+                          <CheckSquare size={16} className="text-brand-600" />
+                          <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                            Factory Entry Safety Checklist <span className="text-rose-500">*</span>
+                          </label>
+                        </div>
+                        <p className="text-xs text-slate-500 mb-2.5">Visitor must review and acknowledge all factory protocol requirements:</p>
+                        <div className="space-y-2">
+                          {FACTORY_CHECKLIST.map((item) => (
+                            <label
+                              key={item.key}
+                              className={`flex items-start gap-2.5 rounded-lg border p-2.5 text-xs cursor-pointer transition-colors ${
+                                f.checklist[item.key]
+                                  ? 'border-emerald-200 bg-emerald-50/40 text-emerald-900'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={!!f.checklist[item.key]}
+                                onChange={(e) =>
+                                  setF((s) => ({
+                                    ...s,
+                                    checklist: { ...s.checklist, [item.key]: e.target.checked },
+                                  }))
+                                }
+                                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                              />
+                              <span className="leading-snug">{item.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                        {errors.checklist && (
+                          <div className="mt-3 rounded-lg bg-rose-50 p-2 text-xs font-medium text-rose-600 border border-rose-200">
+                            {errors.checklist}
+                          </div>
+                        )}
+                      </div>
+                      <div className="mt-3 rounded-lg bg-amber-50 p-2 text-[11px] text-amber-800 border border-amber-200 flex items-center gap-2">
+                        <span>ℹ️</span>
+                        <span>Safety shoes and selected PPE will be issued by security at the gate turnstile.</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
               <div className="mt-4 border-t border-slate-100 pt-4">
                 <CameraCapture
                   label={returningVisitor ? "Visitor Photo (Retrieved from Database — click retake if you want a new photo)" : "Visitor Photo"}

@@ -15,6 +15,14 @@ const ACTION_LABELS = {
   PERMISSIONS_CHANGE: 'Permissions changed',
 }
 
+const ENTITY_LABELS = {
+  gate_pass: 'Gate Pass',
+  store_movement: 'Store Movement',
+  weighment: 'Weighbridge',
+  user: 'User',
+  role: 'Role',
+}
+
 export function Audit() {
   const [tab, setTab] = useState('audit')
   const [filters, setFilters] = useState({ q: '', from: '', to: '' })
@@ -30,7 +38,7 @@ export function Audit() {
       
       <Card className="mb-6">
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Search by Name"><Input placeholder="Actor name..." value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} /></Field>
+          <Field label="Search by Name or Record"><Input placeholder="Actor name, pass no, slip no..." value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} /></Field>
           <Field label="From Date/Time"><Input type="datetime-local" value={filters.from} max={filters.to} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></Field>
           <Field label="To Date/Time"><Input type="datetime-local" value={filters.to} min={filters.from} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></Field>
         </div>
@@ -52,7 +60,8 @@ export function Audit() {
               { key: 'at', label: 'When', render: (a) => fmtDateTime(a.at), className: 'whitespace-nowrap' },
               { key: 'actor', label: 'Who' },
               { key: 'action', label: 'Action', render: (a) => <Badge tone={a.action === 'DELETE' || a.action === 'USER_DEACTIVATE' ? 'Rejected' : 'Direct'}>{ACTION_LABELS[a.action] || a.action}</Badge> },
-              { key: 'entityRef', label: 'Record', render: (a) => <span className="font-semibold">{a.entityRef}</span> },
+              { key: 'type', label: 'Module / Type', render: (a) => <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{ENTITY_LABELS[a.entityType] || a.entityType || '—'}</span> },
+              { key: 'entityRef', label: 'Record', render: (a) => <span className="font-semibold text-slate-800">{a.entityRef}</span> },
               { key: 'reason', label: 'Reason / details', render: (a) => a.reason || (a.details ? <code className="text-xs text-slate-500">{JSON.stringify(a.details)}</code> : '—') },
             ]}
           />

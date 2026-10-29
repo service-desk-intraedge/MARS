@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlarmClock, ArrowDownToLine, ArrowLeftRight, CheckSquare, DoorOpen, FileOutput, FileX, Plus, QrCode, Scale, Truck, Undo2, Users } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { Badge, Button, Card, ErrorState, Loading, PageHeader, Stat, fmtDate } from '../components/ui.jsx'
+import { PassDetailModal } from '../components/PassDetailModal.jsx'
 
 const QUICK = [
   { type: 'NRGP', label: 'New NRGP', icon: FileOutput },
@@ -18,14 +20,21 @@ const greeting = () => {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
 }
 
-function RecentList({ rows, empty }) {
-  const navigate = useNavigate()
+function RecentList({ rows, empty, onSelect }) {
   if (!rows.length) return <div className="p-8 text-center text-sm text-slate-400">{empty}</div>
   return rows.map((p) => (
-    <button key={p.id} onClick={() => navigate(`/pass/${p.id}`)} className="flex w-full items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 text-left last:border-0 hover:bg-slate-50">
+    <button
+      key={p.id}
+      onClick={() => onSelect(p.id)}
+      className="flex w-full items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 text-left last:border-0 hover:bg-slate-50 cursor-pointer"
+    >
       <div className="min-w-0">
-        <div className="font-semibold text-slate-800">{p.passNo} {p.isDirectEntry && <Badge tone="Direct">Direct Entry</Badge>}</div>
-        <div className="truncate text-xs text-slate-500">{[p.requester.name, p.partyName, p.firstItem, fmtDate(p.createdAt)].filter(Boolean).join(' · ')}</div>
+        <div className="font-semibold text-brand-600 hover:text-brand-800 hover:underline">
+          {p.passNo} {p.isDirectEntry && <Badge tone="Direct">Direct Entry</Badge>}
+        </div>
+        <div className="truncate text-xs text-slate-500">
+          {[p.requester.name, p.partyName, p.firstItem, fmtDate(p.createdAt)].filter(Boolean).join(' · ')}
+        </div>
       </div>
       <Badge>{p.status}</Badge>
     </button>
@@ -35,6 +44,7 @@ function RecentList({ rows, empty }) {
 export default function Dashboard() {
   const { user, can } = useAuth()
   const navigate = useNavigate()
+  const [selectedPassId, setSelectedPassId] = useState(null)
   const dash = useApi('/dashboard')
   const recent = useApi('/gate-passes?limit=6')
 
@@ -69,9 +79,15 @@ export default function Dashboard() {
             </div>
           </Card>
           <Card title="My Recent Requests" className="lg:col-span-3" pad={false}>
-            {recent.data ? <RecentList rows={recent.data.data.slice(0, 5)} empty="No requests yet — use Quick Actions to raise one." /> : <Loading />}
+            {recent.data ? <RecentList rows={recent.data.data.slice(0, 5)} empty="No requests yet — use Quick Actions to raise one." onSelect={setSelectedPassId} /> : <Loading />}
           </Card>
         </div>
+        <PassDetailModal
+          passId={selectedPassId}
+          open={!!selectedPassId}
+          onClose={() => setSelectedPassId(null)}
+          onChanged={() => { recent.reload(); dash.reload() }}
+        />
       </>
     )
   }
@@ -130,8 +146,14 @@ export default function Dashboard() {
         </div>
       </div>
       <Card title="Latest Gate Passes" className="mt-6" pad={false}>
-        {recent.data ? <RecentList rows={recent.data.data} empty="No gate passes yet" /> : <Loading />}
+        {recent.data ? <RecentList rows={recent.data.data} empty="No gate passes yet" onSelect={setSelectedPassId} /> : <Loading />}
       </Card>
+      <PassDetailModal
+        passId={selectedPassId}
+        open={!!selectedPassId}
+        onClose={() => setSelectedPassId(null)}
+        onChanged={() => { recent.reload(); dash.reload() }}
+      />
     </>
   )
 }

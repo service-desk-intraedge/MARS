@@ -50,7 +50,7 @@ export function AuthProvider({ children }) {
   }
 
   const refreshUser = async () => setUser(await api.get('/auth/me'))
-  const can = (screen) => !!user?.permissions.includes(screen)
+  const can = (screen) => user?.role === 'admin' || !!user?.permissions?.includes(screen)
 
   /** Show an API error as a toast; returns field errors for inline display. */
   const fail = (err) => {

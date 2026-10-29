@@ -126,6 +126,40 @@ rolesRouter.put('/:code/permissions', async (req, res) => {
 auditRouter.get('/', requirePermission('audit'), async (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 200, 1000)
   const { type, q, from, to } = req.query
+
+  // Ensure all direct creations (gate passes, store movements, weighbridge entries) exist in audit_log
+  await query(`
+    INSERT INTO audit_log (actor_id, actor_name, action, entity_type, entity_ref, reason, ip_address, created_at)
+    SELECT gp.requester_id, u.name, 'DIRECT_CREATE',
+           CASE WHEN gp.gate_pass_type = 'STORE' THEN 'store_movement' ELSE 'gate_pass' END,
+           gp.pass_no,
+           COALESCE(gp.decision_remarks, CASE WHEN gp.gate_pass_type = 'STORE' THEN 'Direct store movement' ELSE 'Direct gate pass entry' END),
+           '::1',
+           gp.created_at
+      FROM gate_passes gp
+      JOIN users u ON u.id = gp.requester_id
+     WHERE gp.is_direct_entry = true
+       AND NOT EXISTS (
+         SELECT 1 FROM audit_log a WHERE a.entity_ref = gp.pass_no AND a.action = 'DIRECT_CREATE'
+       )
+  `)
+
+  await query(`
+    INSERT INTO audit_log (actor_id, actor_name, action, entity_type, entity_ref, reason, ip_address, created_at)
+    SELECT w.recorded_by, u.name, 'DIRECT_CREATE',
+           'weighment',
+           w.slip_no,
+           'Direct weighment entry',
+           '::1',
+           w.created_at
+      FROM weighbridge_entries w
+      JOIN users u ON u.id = w.recorded_by
+     WHERE (w.decided_by = w.recorded_by OR w.status = 'Approved')
+       AND NOT EXISTS (
+         SELECT 1 FROM audit_log a WHERE a.entity_ref = w.slip_no AND a.action = 'DIRECT_CREATE'
+       )
+  `)
+
   const conditions = []
   const values = []
 
@@ -134,7 +168,7 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
 
   if (q) {
     values.push(`%${q}%`)
-    conditions.push(`actor_name ILIKE $${values.length}`)
+    conditions.push(`(actor_name ILIKE $${values.length} OR entity_ref ILIKE $${values.length} OR reason ILIKE $${values.length})`)
   }
   if (from) {
     values.push(from)
