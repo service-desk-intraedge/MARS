@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import ExcelJS from 'exceljs'
 import { config } from '../config.js'
 import { one, query, tx } from '../db.js'
 import { clearPermissionCache, requirePermission } from '../lib/auth.js'
@@ -124,8 +125,20 @@ rolesRouter.put('/:code/permissions', async (req, res) => {
 
 // ───────── audit log ─────────
 auditRouter.get('/', requirePermission('audit'), async (req, res) => {
-  const limit = Math.min(Number(req.query.limit) || 200, 1000)
-  const { type, q, from, to } = req.query
+  const limit = Math.min(Number(req.query.limit) || 200, 2000)
+  const {
+    type,
+    q,
+    from,
+    to,
+    module: modFilter,
+    department: deptFilter,
+    statusTo,
+    user: userFilter,
+    role: roleFilter,
+    action: actionFilter,
+    format,
+  } = req.query
 
   // Ensure all direct creations (gate passes, store movements, weighbridge entries) exist in audit_log
   await query(`
@@ -160,28 +173,350 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
        )
   `)
 
-  const conditions = []
-  const values = []
+  // 1. If Login History tab is requested
+  if (type === 'logins') {
+    const conditions = [`a.action IN ('USER_LOGIN', 'USER_LOGOUT')`]
+    const values = []
 
-  if (type === 'logins') conditions.push(`action IN ('USER_LOGIN', 'USER_LOGOUT')`)
-  else conditions.push(`action NOT IN ('USER_LOGIN', 'USER_LOGOUT')`)
+    if (q) {
+      values.push(`%${q}%`)
+      conditions.push(`(a.actor_name ILIKE $${values.length} OR a.entity_ref ILIKE $${values.length} OR u.email ILIKE $${values.length} OR u.department ILIKE $${values.length})`)
+    }
+    if (from) {
+      values.push(from)
+      conditions.push(`a.created_at >= $${values.length}`)
+    }
+    if (to) {
+      values.push(to)
+      conditions.push(`a.created_at <= $${values.length}`)
+    }
+    if (userFilter && userFilter !== 'All Users') {
+      values.push(userFilter)
+      conditions.push(`a.actor_name = $${values.length}`)
+    }
+    if (deptFilter && deptFilter !== 'All Departments') {
+      values.push(deptFilter)
+      conditions.push(`u.department = $${values.length}`)
+    }
+    if (roleFilter && roleFilter !== 'All Roles') {
+      values.push(roleFilter)
+      conditions.push(`r.name = $${values.length}`)
+    }
+    if (actionFilter && actionFilter !== 'All Actions') {
+      values.push(actionFilter)
+      conditions.push(`a.action = $${values.length}`)
+    }
+
+    const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''
+    values.push(limit)
+
+    const { rows } = await query(
+      `SELECT a.id, a.actor_id, a.actor_name, a.action, a.entity_ref, a.reason, a.details, a.ip_address, a.created_at,
+              u.email, u.department, u.is_active, r.name AS role_name
+         FROM audit_log a
+         LEFT JOIN users u ON u.id = a.actor_id
+         LEFT JOIN roles r ON r.id = u.role_id
+        ${where}
+        ORDER BY a.created_at DESC, a.id DESC LIMIT $${values.length}`,
+      values,
+    )
+
+    // Dynamic metadata for filter dropdowns in Login History
+    const { rows: rolesList } = await query(`SELECT DISTINCT name FROM roles ORDER BY name`)
+    const { rows: deptsList } = await query(`SELECT DISTINCT department FROM users WHERE department IS NOT NULL AND department <> '' ORDER BY department`)
+
+    // Calculate real-time session state: a session is active if action is LOGIN and created within the last 8 hours
+    const now = Date.now()
+    const EIGHT_HOURS_MS = 8 * 60 * 60 * 1000
+
+    return res.json({
+      data: rows.map((r) => {
+        const eventTime = new Date(r.created_at).getTime()
+        const isRecent = (now - eventTime) < EIGHT_HOURS_MS
+        
+        let sessionStatus = 'EXPIRED'
+        if (r.action === 'USER_LOGOUT') {
+          sessionStatus = 'LOGGED_OUT'
+        } else if (r.is_active === false) {
+          sessionStatus = 'ACCOUNT_INACTIVE'
+        } else if (isRecent) {
+          sessionStatus = 'ACTIVE'
+        } else {
+          sessionStatus = 'EXPIRED'
+        }
+
+        return {
+          id: r.id,
+          actor: r.actor_name,
+          role: r.role_name || 'System User',
+          email: r.email || r.entity_ref,
+          department: r.department || '—',
+          action: r.action,
+          sessionStatus,
+          entityType: 'user',
+          entityRef: r.entity_ref,
+          reason: r.reason,
+          details: r.details,
+          ip: r.ip_address === '::1' ? '127.0.0.1 (Local)' : (r.ip_address || '—'),
+          at: r.created_at,
+        }
+      }),
+      meta: {
+        total: rows.length,
+        roles: rolesList.map((x) => x.name),
+        departments: deptsList.map((x) => x.department),
+        actions: ['USER_LOGIN', 'USER_LOGOUT'],
+      },
+    })
+  }
+
+  // 2. Comprehensive Status Change History & Minute-by-Minute Audit Log
+  const sql = `
+    WITH combined_events AS (
+      -- Timeline events (Status changes across Gate Passes, Store Movements, Visitors, Weighbridge)
+      SELECT
+        'tl_' || t.id::text AS id,
+        t.id AS raw_id,
+        t.created_at,
+        t.actor_name AS changed_by,
+        COALESCE(u.role_name, 'System User') AS changed_by_role,
+        COALESCE(gp.pass_no, v.pass_no, w.slip_no, 'REC-' || t.entity_id::text) AS ticket_no,
+        COALESCE(
+          gp.purpose,
+          v.purpose,
+          CASE WHEN w.slip_no IS NOT NULL THEN 'Vehicle: ' || COALESCE(w.vehicle_no, '—') END,
+          'Movement / Record Change'
+        ) AS title,
+        CASE
+          WHEN t.entity_type = 'gate_pass' AND gp.gate_pass_type = 'STORE' THEN 'Store Movement'
+          WHEN t.entity_type = 'gate_pass' THEN 'Gate Pass'
+          WHEN t.entity_type = 'visitor' THEN 'Visitor'
+          WHEN t.entity_type = 'weighment' THEN 'Weighbridge'
+          ELSE t.entity_type
+        END AS module,
+        COALESCE(gp.department, 'Main Plant') AS department,
+        COALESCE(vn.name, v.coming_from, w.party_name, 'Mars International India') AS company_code,
+        CASE
+          WHEN t.event = 'Submitted' THEN 'DRAFT'
+          WHEN t.event = 'DirectEntry' THEN 'DRAFT'
+          WHEN t.event = 'Approved' THEN 'PENDING'
+          WHEN t.event = 'Rejected' THEN 'PENDING'
+          WHEN t.event = 'Resubmitted' THEN 'REJECTED'
+          WHEN t.event = 'Renewed' THEN 'APPROVED'
+          WHEN t.event = 'GateExited' THEN 'APPROVED'
+          WHEN t.event = 'GateReturned' THEN 'GATE EXITED'
+          WHEN t.event = 'CheckedIn' THEN 'APPROVED'
+          WHEN t.event = 'CheckedOut' THEN 'CHECKED IN'
+          WHEN t.event = 'Weighed' THEN 'IN WEIGHMENT'
+          ELSE 'ACTIVE'
+        END AS from_status,
+        CASE
+          WHEN t.event = 'Submitted' THEN 'PENDING'
+          WHEN t.event = 'DirectEntry' THEN 'DIRECT CREATE'
+          WHEN t.event = 'Approved' THEN 'APPROVED'
+          WHEN t.event = 'Rejected' THEN 'REJECTED'
+          WHEN t.event = 'Resubmitted' THEN 'PENDING'
+          WHEN t.event = 'Renewed' THEN 'DATE REVISED'
+          WHEN t.event = 'GateExited' THEN 'GATE EXITED'
+          WHEN t.event = 'GateReturned' THEN 'RETURNED'
+          WHEN t.event = 'CheckedIn' THEN 'CHECKED IN'
+          WHEN t.event = 'CheckedOut' THEN 'CHECKED OUT'
+          WHEN t.event = 'Weighed' THEN 'WEIGHED'
+          ELSE UPPER(t.event)
+        END AS to_status,
+        t.event AS action,
+        COALESCE(t.remarks, 'Status updated') AS reason
+      FROM approval_timeline t
+      LEFT JOIN gate_passes gp ON t.entity_type = 'gate_pass' AND t.entity_id = gp.id
+      LEFT JOIN visitor_gate_passes v ON t.entity_type = 'visitor' AND t.entity_id = v.id
+      LEFT JOIN weighbridge_entries w ON t.entity_type = 'weighment' AND t.entity_id = w.id
+      LEFT JOIN vendors vn ON vn.id = gp.vendor_id
+      LEFT JOIN (SELECT u1.id, u1.name, r1.name AS role_name FROM users u1 JOIN roles r1 ON r1.id = u1.role_id) u ON u.id = t.actor_id
+
+      UNION ALL
+
+      -- Audit Log events (Elevated operations: Direct Creations, Deletions, User Admin & Role Security changes)
+      SELECT
+        'al_' || a.id::text AS id,
+        a.id AS raw_id,
+        a.created_at,
+        a.actor_name AS changed_by,
+        'Super Admin' AS changed_by_role,
+        a.entity_ref AS ticket_no,
+        COALESCE(a.reason, CASE WHEN a.details IS NOT NULL THEN a.details::text ELSE 'Administrative Action' END) AS title,
+        CASE
+          WHEN a.entity_type = 'store_movement' THEN 'Store Movement'
+          WHEN a.entity_type = 'gate_pass' THEN 'Gate Pass'
+          WHEN a.entity_type = 'weighment' THEN 'Weighbridge'
+          WHEN a.entity_type = 'user' THEN 'User Admin'
+          WHEN a.entity_type = 'role' THEN 'Roles & Security'
+          ELSE 'Admin'
+        END AS module,
+        'Main Plant' AS department,
+        'Mars International India' AS company_code,
+        CASE
+          WHEN a.action = 'DIRECT_CREATE' THEN 'DRAFT'
+          WHEN a.action = 'DELETE' THEN 'ACTIVE'
+          WHEN a.action = 'USER_ROLE_CHANGE' THEN 'ROLE: ' || COALESCE(a.details->>'from', 'PREV')
+          WHEN a.action = 'USER_ACTIVATE' THEN 'INACTIVE'
+          WHEN a.action = 'USER_DEACTIVATE' THEN 'ACTIVE'
+          WHEN a.action = 'USER_CREATE' THEN 'NEW'
+          WHEN a.action = 'PERMISSIONS_CHANGE' THEN 'CONFIG'
+          ELSE 'SYSTEM'
+        END AS from_status,
+        CASE
+          WHEN a.action = 'DIRECT_CREATE' THEN 'DIRECT CREATE'
+          WHEN a.action = 'DELETE' THEN 'DELETED'
+          WHEN a.action = 'USER_ROLE_CHANGE' THEN 'ROLE: ' || COALESCE(a.details->>'to', 'NEW')
+          WHEN a.action = 'USER_ACTIVATE' THEN 'ACTIVATED'
+          WHEN a.action = 'USER_DEACTIVATE' THEN 'DEACTIVATED'
+          WHEN a.action = 'USER_CREATE' THEN 'USER CREATED'
+          WHEN a.action = 'PERMISSIONS_CHANGE' THEN 'PERMISSIONS UPDATED'
+          ELSE a.action
+        END AS to_status,
+        a.action AS action,
+        COALESCE(a.reason, CASE WHEN a.details IS NOT NULL THEN a.details::text ELSE 'Elevated operation logged' END) AS reason
+      FROM audit_log a
+      WHERE a.action NOT IN ('USER_LOGIN', 'USER_LOGOUT')
+    )
+    SELECT * FROM combined_events
+  `
+
+  const filters = []
+  const params = []
 
   if (q) {
-    values.push(`%${q}%`)
-    conditions.push(`(actor_name ILIKE $${values.length} OR entity_ref ILIKE $${values.length} OR reason ILIKE $${values.length})`)
+    params.push(`%${q}%`)
+    const p = `$${params.length}`
+    filters.push(`(ticket_no ILIKE ${p} OR title ILIKE ${p} OR changed_by ILIKE ${p} OR company_code ILIKE ${p} OR reason ILIKE ${p})`)
+  }
+  if (modFilter && modFilter !== 'All Businesses' && modFilter !== 'All Modules') {
+    params.push(modFilter)
+    filters.push(`module = $${params.length}`)
+  }
+  if (deptFilter && deptFilter !== 'All Plants' && deptFilter !== 'All Departments') {
+    params.push(deptFilter)
+    filters.push(`department = $${params.length}`)
+  }
+  if (statusTo && statusTo !== 'All Statuses (Moved To)') {
+    params.push(statusTo)
+    filters.push(`to_status = $${params.length}`)
+  }
+  if (userFilter && userFilter !== 'All Users (Changed By)' && userFilter !== 'All Agents') {
+    params.push(userFilter)
+    filters.push(`changed_by = $${params.length}`)
   }
   if (from) {
-    values.push(from)
-    conditions.push(`created_at >= $${values.length}`)
+    params.push(new Date(from))
+    filters.push(`created_at >= $${params.length}`)
   }
   if (to) {
-    values.push(to)
-    conditions.push(`created_at <= $${values.length}`)
+    const toDate = new Date(to)
+    if (to.length <= 10) toDate.setHours(23, 59, 59, 999)
+    params.push(toDate)
+    filters.push(`created_at <= $${params.length}`)
   }
 
-  const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''
-  values.push(limit)
+  const whereClause = filters.length ? `WHERE ${filters.join(' AND ')}` : ''
+  const fullQuery = `
+    SELECT * FROM (${sql}) sub
+    ${whereClause}
+    ORDER BY created_at DESC, raw_id DESC
+    ${format === 'xlsx' ? '' : `LIMIT ${limit}`}
+  `
 
-  const { rows } = await query(`SELECT id, actor_name, action, entity_type, entity_ref, reason, details, ip_address, created_at FROM audit_log ${where} ORDER BY created_at DESC, id DESC LIMIT $${values.length}`, values)
-  res.json({ data: rows.map((r) => ({ id: r.id, actor: r.actor_name, action: r.action, entityType: r.entity_type, entityRef: r.entity_ref, reason: r.reason, details: r.details, ip: r.ip_address, at: r.created_at })) })
+  const { rows } = await query(fullQuery, params)
+
+  // Handle Excel Export
+  if (format === 'xlsx') {
+    const wb = new ExcelJS.Workbook()
+    wb.creator = 'MARS GPMS'
+    const ws = wb.addWorksheet('Status Change History')
+
+    ws.columns = [
+      { header: 'Ticket / Pass No', key: 'ticket_no', width: 20 },
+      { header: 'Title / Subject', key: 'title', width: 30 },
+      { header: 'Business / Company', key: 'company_code', width: 28 },
+      { header: 'Department / Plant', key: 'department', width: 22 },
+      { header: 'Module', key: 'module', width: 18 },
+      { header: 'From Status', key: 'from_status', width: 18 },
+      { header: 'To Status (Transition)', key: 'to_status', width: 22 },
+      { header: 'Changed By', key: 'changed_by', width: 24 },
+      { header: 'Role', key: 'changed_by_role', width: 18 },
+      { header: 'Changed At', key: 'created_at', width: 24 },
+      { header: 'Reason / Remarks', key: 'reason', width: 35 },
+    ]
+
+    ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }
+    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } }
+
+    rows.forEach((r) => {
+      ws.addRow({
+        ticket_no: r.ticket_no,
+        title: r.title,
+        company_code: r.company_code,
+        department: r.department,
+        module: r.module,
+        from_status: r.from_status,
+        to_status: r.to_status,
+        changed_by: r.changed_by,
+        changed_by_role: r.changed_by_role,
+        created_at: new Date(r.created_at).toLocaleString(),
+        reason: r.reason,
+      })
+    })
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    res.setHeader('Content-Disposition', `attachment; filename="Status_Change_History_${new Date().toISOString().slice(0, 10)}.xlsx"`)
+    return wb.xlsx.write(res).then(() => res.end())
+  }
+
+  // Also query dropdown options dynamically so the frontend dropdowns are always accurate
+  const { rows: usersList } = await query(`SELECT DISTINCT name FROM users ORDER BY name`)
+  const { rows: deptList } = await query(`SELECT DISTINCT department FROM gate_passes WHERE department IS NOT NULL ORDER BY department`)
+
+  res.json({
+    data: rows.map((r) => ({
+      id: r.id,
+      ticket: r.ticket_no,
+      title: r.title,
+      companyCode: r.company_code,
+      department: r.department,
+      module: r.module,
+      transition: {
+        from: r.from_status,
+        to: r.to_status,
+      },
+      changedBy: r.changed_by,
+      changedByRole: r.changed_by_role,
+      changedAt: r.created_at,
+      reason: r.reason,
+      actor: r.changed_by,
+      action: r.action,
+      entityType: r.module,
+      entityRef: r.ticket_no,
+      at: r.created_at,
+    })),
+    meta: {
+      total: rows.length,
+      users: usersList.map((u) => u.name),
+      departments: deptList.map((d) => d.department),
+      modules: ['Gate Pass', 'Store Movement', 'Weighbridge', 'Visitor', 'User Admin', 'Roles & Security'],
+      statuses: [
+        'PENDING',
+        'APPROVED',
+        'REJECTED',
+        'CHECKED IN',
+        'CHECKED OUT',
+        'GATE EXITED',
+        'RETURNED',
+        'DIRECT CREATE',
+        'DATE REVISED',
+        'WEIGHED',
+        'DELETED',
+        'ACTIVATED',
+        'DEACTIVATED',
+      ],
+    },
+  })
 })

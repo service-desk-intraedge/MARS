@@ -1,6 +1,28 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { LogIn, LogOut, QrCode, User, HardHat, CheckSquare, Eye, ShieldCheck, AlertTriangle } from 'lucide-react'
+import {
+  LogIn,
+  LogOut,
+  QrCode,
+  User,
+  HardHat,
+  CheckSquare,
+  Eye,
+  ShieldCheck,
+  AlertTriangle,
+  Search,
+  Filter,
+  Users,
+  CheckCircle2,
+  Clock,
+  XCircle,
+  Laptop,
+  Phone,
+  Building2,
+  Calendar,
+  ExternalLink,
+  ChevronRight
+} from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { api, qs, useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
@@ -10,12 +32,19 @@ import { ImagePreviewModal } from '../components/CameraCapture.jsx'
 export default function Visitors() {
   const { toast, searchQuery } = useAuth()
   const [searchParams] = useSearchParams()
-  const q = searchQuery || searchParams.get('q') || ''
+  const [localSearch, setLocalSearch] = useState('')
+  const q = (searchQuery || searchParams.get('q') || localSearch).trim()
   const [tab, setTab] = useState('All')
   const [qr, setQr] = useState(false)
   const [previewPhoto, setPreviewPhoto] = useState(null)
   const [selectedVisitor, setSelectedVisitor] = useState(null)
-  const list = useApi(`/visitors${qs({ status: ['Pending', 'Approved', 'Rejected'].includes(tab) ? tab : '', inside: tab === 'Inside' ? 'true' : '', q: q.trim() || undefined })}`)
+  const list = useApi(
+    `/visitors${qs({
+      status: ['Pending', 'Approved', 'Rejected'].includes(tab) ? tab : '',
+      inside: tab === 'Inside' ? 'true' : '',
+      q: q || undefined
+    })}`
+  )
   const link = `${location.origin}${location.pathname}#/visitor-pass`
 
   const move = async (v, action) => {
@@ -28,160 +57,325 @@ export default function Visitors() {
     }
   }
 
+  const visitors = list.data?.data || []
+
+  // KPI Calculations
+  const totalCount = visitors.length
+  const insideCount = useMemo(() => visitors.filter((v) => v.inTime && !v.outTime).length, [visitors])
+  const pendingCount = useMemo(() => visitors.filter((v) => v.status === 'Pending').length, [visitors])
+  const factoryCount = useMemo(() => visitors.filter((v) => v.visitType === 'Factory Visit').length, [visitors])
+
   return (
-    <>
+    <div className="w-full max-w-full overflow-hidden space-y-6">
       <PageHeader
         crumbs={['Security', 'Visitor Register']}
         title="Visitor Register"
-        subtitle="Digital Visitor Entry Register and FORM-1839 health declarations."
-        actions={<><Button tone="secondary" icon={QrCode} onClick={() => setQr(true)}>Gate QR for visitors</Button><Button to="/visitor-pass">New walk-in visitor</Button></>}
+        subtitle="Digital Gate Access Logs and FORM-1839 Health Declarations for campus visitors & contractors."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button tone="secondary" icon={QrCode} onClick={() => setQr(true)}>
+              Gate Self-Service QR
+            </Button>
+            <Button to="/visitor-pass" icon={User}>
+              New Walk-in Visitor
+            </Button>
+          </div>
+        }
       />
-      <Card pad={false}>
-        <div className="px-5 pt-1">
-          <Tabs value={tab} onChange={setTab} tabs={['All', 'Pending', 'Approved', 'Inside', 'Rejected'].map((t) => ({ value: t, label: t }))} />
+
+      {/* 4 Summary KPI Cards */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Registered</span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+              <Users size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl font-black text-slate-900">{totalCount}</div>
+          <div className="mt-0.5 text-[11px] text-slate-400">Visitor passes logged</div>
         </div>
+
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-blue-700 uppercase tracking-wider">Currently Inside</span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
+              <LogIn size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl font-black text-blue-900">{insideCount}</div>
+          <div className="mt-0.5 text-[11px] text-blue-700/80">Active in facility</div>
+        </div>
+
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-amber-800 uppercase tracking-wider">Awaiting Approval</span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
+              <Clock size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl font-black text-amber-900">{pendingCount}</div>
+          <div className="mt-0.5 text-[11px] text-amber-700/80">Pending host review</div>
+        </div>
+
+        <div className="rounded-2xl border border-purple-200 bg-purple-50/40 p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-purple-700 uppercase tracking-wider">Factory Visits</span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-purple-600 text-white shadow-xs">
+              <HardHat size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl font-black text-purple-900">{factoryCount}</div>
+          <div className="mt-0.5 text-[11px] text-purple-700/80">PPE & shoe provisioned</div>
+        </div>
+      </div>
+
+      {/* Main Table Card */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+        {/* Filter and Tab Header Bar */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/60 p-4">
+          <div className="overflow-x-auto no-scrollbar">
+            <Tabs
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { value: 'All', label: 'All Visitors' },
+                { value: 'Pending', label: `Pending (${pendingCount})` },
+                { value: 'Approved', label: 'Approved' },
+                { value: 'Inside', label: `Inside (${insideCount})` },
+                { value: 'Rejected', label: 'Rejected' },
+              ]}
+            />
+          </div>
+
+          <div className="relative w-full sm:w-64 shrink-0">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Filter visitor, pass #, phone..."
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-9 pr-3 text-xs placeholder:text-slate-400 focus:border-brand-500 focus:outline-none shadow-2xs"
+            />
+            {localSearch && (
+              <button
+                type="button"
+                onClick={() => setLocalSearch('')}
+                className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        </div>
+
         {list.error ? (
           <ErrorState error={list.error} onRetry={list.reload} />
         ) : !list.data ? (
           <Loading />
         ) : (
-          <Table
-            compact
-            rows={list.data.data}
-            onRowClick={(v) => setSelectedVisitor(v)}
-            columns={[
-              {
-                key: 'passNo',
-                label: 'Pass No.',
-                render: (v) => (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setSelectedVisitor(v)
-                    }}
-                    className="font-semibold text-brand-600 hover:text-brand-800 hover:underline whitespace-nowrap text-left cursor-pointer"
-                  >
-                    {v.passNo}
-                  </button>
-                ),
-              },
-              {
-                key: 'photo',
-                label: 'Photo',
-                render: (v) =>
-                  v.photo ? (
+          <div className="overflow-x-auto">
+            <Table
+              compact
+              rows={visitors}
+              empty="No visitor entries found"
+              onRowClick={(v) => setSelectedVisitor(v)}
+              columns={[
+                {
+                  key: 'passNo',
+                  label: 'Pass No.',
+                  render: (v) => (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation()
-                        setPreviewPhoto({ src: v.photo, title: `Visitor Photo: ${v.name} (${v.passNo})` })
-                      }}
-                      className="group relative h-9 w-9 overflow-hidden rounded-full border border-slate-200 shadow-xs hover:ring-2 hover:ring-brand-500"
-                    >
-                      <img src={v.photo} alt={v.name} className="h-full w-full object-cover" />
-                    </button>
-                  ) : (
-                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-                      <User size={16} />
-                    </div>
-                  ),
-              },
-              {
-                key: 'name',
-                label: 'Name',
-                render: (v) => (
-                  <div className="leading-tight">
-                    <span className="font-medium text-slate-900">{v.name}</span>
-                    <div className="text-[11px] text-slate-400">{v.contactNo}</div>
-                  </div>
-                ),
-              },
-              { key: 'comingFrom', label: 'Company', render: (v) => <span className="text-xs text-slate-700">{v.comingFrom}</span> },
-              { key: 'hostName', label: 'Host', render: (v) => <span className="text-xs text-slate-700">{v.hostName}</span> },
-              {
-                key: 'visitType',
-                label: 'Visit Type',
-                render: (v) =>
-                  v.visitType === 'Factory Visit' ? (
-                    <div>
-                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-300 ring-inset">
-                        <HardHat size={12} /> Factory
-                      </span>
-                      {v.shoeSize && (
-                        <div className="text-[10px] text-amber-900 mt-0.5 font-bold">
-                          Shoe: Size {v.shoeSize}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <span className="text-xs text-slate-600">General</span>
-                  ),
-              },
-              { key: 'laptopDetails', label: 'Laptop', render: (v) => <span className="text-xs text-slate-500">{v.laptopDetails || '—'}</span> },
-              { key: 'health', label: 'Health', render: (v) => (v.health.hasFlag ? <Badge tone="Rejected">Declared</Badge> : <Badge tone="Approved">Clear</Badge>) },
-              { key: 'status', label: 'Status', render: (v) => <Badge>{v.status}</Badge> },
-              { key: 'inTime', label: 'In', render: (v) => <span className="text-xs text-slate-500 whitespace-nowrap">{fmtDateTime(v.inTime)}</span> },
-              { key: 'outTime', label: 'Out', render: (v) => <span className="text-xs text-slate-500 whitespace-nowrap">{fmtDateTime(v.outTime)}</span> },
-              {
-                key: 'act',
-                label: '',
-                render: (v) =>
-                  v.status === 'Approved' && !v.inTime ? (
-                    <Button
-                      size="sm"
-                      icon={LogIn}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        move(v, 'check-in')
-                      }}
-                    >
-                      Check in
-                    </Button>
-                  ) : v.inTime && !v.outTime ? (
-                    <Button
-                      size="sm"
-                      tone="secondary"
-                      icon={LogOut}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        move(v, 'check-out')
-                      }}
-                    >
-                      Check out
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      tone="ghost"
-                      icon={Eye}
-                      onClick={(e) => {
-                        e.stopPropagation()
                         setSelectedVisitor(v)
                       }}
+                      className="font-mono text-xs font-bold text-brand-600 hover:text-brand-800 hover:underline whitespace-nowrap text-left cursor-pointer"
                     >
-                      Details
-                    </Button>
+                      {v.passNo}
+                    </button>
                   ),
-              },
-            ]}
-          />
+                },
+                {
+                  key: 'photo',
+                  label: 'Photo',
+                  render: (v) =>
+                    v.photo ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setPreviewPhoto({ src: v.photo, title: `Visitor Photo: ${v.name} (${v.passNo})` })
+                        }}
+                        className="group relative h-9 w-9 overflow-hidden rounded-xl border border-slate-200 shadow-2xs hover:ring-2 hover:ring-brand-500 transition"
+                      >
+                        <img src={v.photo} alt={v.name} className="h-full w-full object-cover" />
+                      </button>
+                    ) : (
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-400 border border-slate-200">
+                        <User size={16} />
+                      </div>
+                    ),
+                },
+                {
+                  key: 'name',
+                  label: 'Visitor',
+                  render: (v) => (
+                    <div className="leading-tight max-w-[150px]">
+                      <span className="font-semibold text-slate-900 text-xs truncate block">{v.name}</span>
+                      <span className="text-[11px] text-slate-400 font-mono">{v.contactNo}</span>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'comingFrom',
+                  label: 'Company / Host',
+                  render: (v) => (
+                    <div className="leading-tight max-w-[160px]">
+                      <span className="font-medium text-slate-800 text-xs truncate block">{v.comingFrom}</span>
+                      <span className="text-[11px] text-slate-400 truncate block">Host: {v.hostName}</span>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'visitType',
+                  label: 'Visit Type',
+                  render: (v) =>
+                    v.visitType === 'Factory Visit' ? (
+                      <div>
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 border border-amber-200 whitespace-nowrap">
+                          <HardHat size={12} className="text-amber-600" /> Factory
+                        </span>
+                        {v.shoeSize && (
+                          <div className="text-[10px] text-amber-900 mt-0.5 font-bold">
+                            Shoe: Size {v.shoeSize}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                        General
+                      </span>
+                    ),
+                },
+                {
+                  key: 'laptopDetails',
+                  label: 'Laptop',
+                  render: (v) => (
+                    <span className="text-xs text-slate-500 truncate max-w-[100px] block font-mono">
+                      {v.laptopDetails || '—'}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'health',
+                  label: 'Health (1839)',
+                  render: (v) =>
+                    v.health?.hasFlag ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 border border-rose-200">
+                        DECLARED
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
+                        CLEAR
+                      </span>
+                    ),
+                },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  render: (v) => (
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
+                        v.status === 'Approved'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : v.status === 'Rejected'
+                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                          : 'bg-amber-50 text-amber-700 border border-amber-200'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          v.status === 'Approved' ? 'bg-emerald-500' : v.status === 'Rejected' ? 'bg-rose-500' : 'bg-amber-500'
+                        }`}
+                      />
+                      {v.status}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'timing',
+                  label: 'In / Out Time',
+                  render: (v) => (
+                    <div className="text-[11px] text-slate-500 whitespace-nowrap leading-snug">
+                      <div>In: {v.inTime ? fmtDateTime(v.inTime) : '—'}</div>
+                      <div>Out: {v.outTime ? fmtDateTime(v.outTime) : '—'}</div>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'act',
+                  label: 'Action',
+                  render: (v) =>
+                    v.status === 'Approved' && !v.inTime ? (
+                      <Button
+                        size="sm"
+                        icon={LogIn}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          move(v, 'check-in')
+                        }}
+                      >
+                        Check in
+                      </Button>
+                    ) : v.inTime && !v.outTime ? (
+                      <Button
+                        size="sm"
+                        tone="secondary"
+                        icon={LogOut}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          move(v, 'check-out')
+                        }}
+                      >
+                        Check out
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        tone="ghost"
+                        icon={Eye}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setSelectedVisitor(v)
+                        }}
+                      >
+                        Details
+                      </Button>
+                    ),
+                },
+              ]}
+            />
+          </div>
         )}
-      </Card>
+      </div>
 
-      {/* Visitor Detail Modal */}
+      {/* Visitor Detail Modal with Complete Health & Factory PPE Info */}
       {selectedVisitor && (
         <Modal
           open={!!selectedVisitor}
-          title={`Visitor Pass: ${selectedVisitor.passNo}`}
+          title={`Visitor Gate Pass: ${selectedVisitor.passNo}`}
           onClose={() => setSelectedVisitor(null)}
-          wide
           footer={
             <div className="flex items-center justify-between w-full">
               <div className="text-xs text-slate-400">
                 Created: {fmtDateTime(selectedVisitor.createdAt)}
               </div>
               <div className="flex gap-2">
+                <Button tone="secondary" onClick={() => setSelectedVisitor(null)}>
+                  Close
+                </Button>
                 {selectedVisitor.status === 'Approved' && !selectedVisitor.inTime && (
                   <Button
                     icon={LogIn}
@@ -205,120 +399,84 @@ export default function Visitors() {
                     Check Out Visitor
                   </Button>
                 )}
-                <Button tone="secondary" onClick={() => setSelectedVisitor(null)}>
-                  Close
-                </Button>
               </div>
             </div>
           }
         >
-          <div className="space-y-5">
-            {/* Header overview banner */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div className="flex items-center gap-3.5">
-                {selectedVisitor.photo ? (
-                  <button
-                    type="button"
-                    onClick={() => setPreviewPhoto({ src: selectedVisitor.photo, title: `Visitor Photo: ${selectedVisitor.name} (${selectedVisitor.passNo})` })}
-                    className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-300 shadow-xs hover:ring-2 hover:ring-brand-500"
-                  >
-                    <img src={selectedVisitor.photo} alt={selectedVisitor.name} className="h-full w-full object-cover" />
-                    <span className="absolute inset-x-0 bottom-0 bg-slate-900/60 py-0.5 text-[9px] text-center text-white">Zoom</span>
-                  </button>
-                ) : (
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-400">
-                    <User size={28} />
-                  </div>
-                )}
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900">{selectedVisitor.name}</h3>
-                  <div className="text-xs text-slate-500">Contact: <span className="font-mono font-medium text-slate-700">{selectedVisitor.contactNo}</span></div>
-                  <div className="text-xs text-slate-500">From: <span className="font-medium text-slate-700">{selectedVisitor.comingFrom}</span></div>
+          <div className="space-y-5 text-sm">
+            {/* Header Identity Row */}
+            <div className="flex items-start gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              {selectedVisitor.photo ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreviewPhoto({
+                      src: selectedVisitor.photo,
+                      title: `Visitor Photo: ${selectedVisitor.name} (${selectedVisitor.passNo})`,
+                    })
+                  }
+                  className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 shadow-xs hover:ring-2 hover:ring-brand-500"
+                >
+                  <img src={selectedVisitor.photo} alt={selectedVisitor.name} className="h-full w-full object-cover" />
+                  <span className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-[10px] text-white font-medium">
+                    Expand
+                  </span>
+                </button>
+              ) : (
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-400">
+                  <User size={28} />
+                </div>
+              )}
+
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-bold text-slate-900 text-base truncate">{selectedVisitor.name}</h3>
+                  <Badge>{selectedVisitor.status}</Badge>
+                </div>
+                <div className="text-xs text-slate-500 font-mono mt-0.5">{selectedVisitor.contactNo}</div>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+                  <div>Company: <strong>{selectedVisitor.comingFrom}</strong></div>
+                  <div>Host: <strong>{selectedVisitor.hostName}</strong></div>
                 </div>
               </div>
+            </div>
 
-              <div className="flex sm:flex-col items-center sm:items-end gap-2 shrink-0">
-                <Badge>{selectedVisitor.status}</Badge>
-                {selectedVisitor.visitType === 'Factory Visit' ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900 ring-1 ring-amber-300">
-                    <HardHat size={14} /> Factory Visit
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
-                    General Visit
-                  </span>
-                )}
+            {/* Visit Details Grid */}
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="rounded-lg border border-slate-200 p-3">
+                <span className="text-slate-400 block font-semibold uppercase tracking-wider text-[10px]">Purpose</span>
+                <span className="font-medium text-slate-800 mt-1 block">{selectedVisitor.purpose || '—'}</span>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-3">
+                <span className="text-slate-400 block font-semibold uppercase tracking-wider text-[10px]">Equipment / Laptop</span>
+                <span className="font-mono text-slate-800 mt-1 block truncate">{selectedVisitor.laptopDetails || 'None'}</span>
               </div>
             </div>
 
-            {/* Visit particulars grid */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="rounded-xl border border-slate-200 p-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Visit Details</div>
-                <dl className="space-y-2 text-xs">
-                  <div className="flex justify-between">
-                    <dt className="text-slate-500">Whom to Meet (Host):</dt>
-                    <dd className="font-semibold text-slate-800">{selectedVisitor.hostName}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-slate-500">Purpose / Notes:</dt>
-                    <dd className="font-medium text-slate-800 max-w-[200px] text-right truncate" title={selectedVisitor.purpose}>
-                      {selectedVisitor.purpose || '—'}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-slate-500">Laptop Registered:</dt>
-                    <dd className="font-medium text-slate-800">{selectedVisitor.laptopDetails || 'None'}</dd>
-                  </div>
-                </dl>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 p-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Movement & Audit</div>
-                <dl className="space-y-2 text-xs">
-                  <div className="flex justify-between">
-                    <dt className="text-slate-500">In Time:</dt>
-                    <dd className="font-medium text-slate-800">{fmtDateTime(selectedVisitor.inTime) || 'Not yet checked in'}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-slate-500">Out Time:</dt>
-                    <dd className="font-medium text-slate-800">{fmtDateTime(selectedVisitor.outTime) || '—'}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-slate-500">Host Decision:</dt>
-                    <dd className="font-medium text-slate-800">
-                      {selectedVisitor.decidedBy ? `${selectedVisitor.decidedBy} (${fmtDateTime(selectedVisitor.decidedAt)})` : 'Pending decision'}
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-            </div>
-
-            {/* FACTORY VISIT GEAR & CHECKLIST DISPENSING SECTION */}
+            {/* Factory Visit Requirements & PPE Gear Provisioning */}
             {selectedVisitor.visitType === 'Factory Visit' ? (
-              <div className="rounded-xl border-2 border-amber-300 bg-amber-50/40 p-4 shadow-xs">
+              <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
                 <div className="mb-3 flex items-center justify-between border-b border-amber-200/80 pb-2">
                   <div className="flex items-center gap-2">
                     <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500 text-white shadow-2xs">
                       <HardHat size={16} />
                     </div>
-                    <h4 className="text-sm font-bold text-amber-950">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-amber-950">
                       Factory Safety Provisioning (To be issued at Turnstile)
                     </h4>
                   </div>
-                  <span className="rounded-md bg-amber-200 px-2.5 py-1 text-xs font-bold text-amber-950 ring-1 ring-amber-400/50">
-                    Required Shoe Size: UK/India {selectedVisitor.shoeSize || 'Not specified'}
+                  <span className="rounded-md bg-amber-200 px-2 py-0.5 text-xs font-bold text-amber-950 border border-amber-300">
+                    Shoe: Size {selectedVisitor.shoeSize || 'N/A'}
                   </span>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {/* Safety Shoes and PPE Checklist */}
+                <div className="grid gap-3 sm:grid-cols-2">
                   <div className="rounded-lg border border-amber-200/70 bg-white p-3">
-                    <span className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-2">
+                    <span className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-2">
                       PPE Equipment Requested
                     </span>
                     {selectedVisitor.ppeRequirements && Object.keys(selectedVisitor.ppeRequirements).length > 0 ? (
-                      <div className="space-y-1.5">
+                      <div className="space-y-1 text-xs">
                         {Object.entries(selectedVisitor.ppeRequirements).map(([key, isReq]) => {
                           const labels = {
                             safetyShoes: `Safety Shoes (Size ${selectedVisitor.shoeSize || '—'})`,
@@ -329,14 +487,14 @@ export default function Visitors() {
                             hairNet: 'Hair Net / Beard Cover (GMP)',
                           }
                           return (
-                            <div key={key} className="flex items-center justify-between text-xs py-0.5 border-b border-slate-50">
+                            <div key={key} className="flex items-center justify-between py-0.5 border-b border-slate-50 last:border-0">
                               <span className="text-slate-600">{labels[key] || key}</span>
                               {isReq ? (
-                                <span className="font-semibold text-emerald-700 flex items-center gap-1">
-                                  <ShieldCheck size={13} className="text-emerald-600" /> Dispense
+                                <span className="font-semibold text-emerald-700 flex items-center gap-1 text-[11px]">
+                                  <ShieldCheck size={12} className="text-emerald-600" /> Issue
                                 </span>
                               ) : (
-                                <span className="text-slate-400 text-[11px]">Not needed</span>
+                                <span className="text-slate-400 text-[10px]">No</span>
                               )}
                             </div>
                           )
@@ -347,27 +505,26 @@ export default function Visitors() {
                     )}
                   </div>
 
-                  {/* Safety rules acknowledgment check */}
                   <div className="rounded-lg border border-amber-200/70 bg-white p-3">
-                    <span className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-2">
-                      Visitor Safety Checklist Acknowledgment
+                    <span className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-2">
+                      Safety Checklist Acknowledgment
                     </span>
                     {selectedVisitor.safetyChecklist && Object.keys(selectedVisitor.safetyChecklist).length > 0 ? (
-                      <div className="space-y-1.5">
+                      <div className="space-y-1.5 text-xs">
                         {Object.entries(selectedVisitor.safetyChecklist).map(([key, acknowledged]) => {
                           const checklistLabels = {
-                            escortRequired: 'Host escort at all times in production areas',
+                            escortRequired: 'Host escort at all times in plant',
                             noLooseJewelry: 'No loose jewelry, watches or rings',
-                            noPhotography: 'No unauthorized photography / recording',
-                            designatedWalkways: 'Follow designated pedestrian walkways',
-                            emergencyEvac: 'Follow host in case of emergency evacuation',
+                            noPhotography: 'No unauthorized photography',
+                            designatedWalkways: 'Follow designated walkways',
+                            emergencyEvac: 'Follow host in evacuation',
                           }
                           return (
-                            <div key={key} className="flex items-center gap-2 text-xs py-0.5">
+                            <div key={key} className="flex items-center gap-1.5">
                               {acknowledged ? (
-                                <CheckSquare size={14} className="text-emerald-600 shrink-0" />
+                                <CheckSquare size={13} className="text-emerald-600 shrink-0" />
                               ) : (
-                                <AlertTriangle size={14} className="text-amber-500 shrink-0" />
+                                <AlertTriangle size={13} className="text-amber-500 shrink-0" />
                               )}
                               <span className={acknowledged ? 'text-slate-700 font-medium' : 'text-slate-400'}>
                                 {checklistLabels[key] || key}
@@ -377,17 +534,16 @@ export default function Visitors() {
                         })}
                       </div>
                     ) : (
-                      <div className="text-xs text-emerald-700 flex items-center gap-1.5 font-medium">
-                        <CheckSquare size={14} /> Full GMP & Safety Declaration acknowledged upon application.
+                      <div className="text-xs text-emerald-700 flex items-center gap-1 font-medium">
+                        <CheckSquare size={13} /> Full GMP & Safety Declaration accepted.
                       </div>
                     )}
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs text-slate-600 flex items-center gap-2">
-                <span>ℹ️</span>
-                <span><strong>General Visit:</strong> Standard visitor badge issued. Visitor does not require production line safety shoes or specialized factory PPE.</span>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-600">
+                <strong>General Visit:</strong> Standard visitor badge issued. Visitor does not require production line safety shoes or specialized factory PPE.
               </div>
             )}
 
@@ -416,14 +572,31 @@ export default function Visitors() {
           </div>
         </Modal>
       )}
-      <Modal open={qr} title="Visitor self-registration QR" onClose={() => setQr(false)}>
-        <div className="text-center">
-          <QRCodeSVG value={link} size={200} className="mx-auto" />
-          <p className="mt-4 text-sm text-slate-600">Print and place this at the visitor gate. Visitors scan it to fill the entry form and health declaration on their phone.</p>
-          <p className="mt-2 text-xs break-all text-slate-400">{link}</p>
-          <Link to="/visitor-pass" className="mt-2 inline-block text-sm text-brand-600 hover:underline">Open visitor form</Link>
+
+      {/* Gate Self-Service QR Modal */}
+      <Modal open={qr} title="Visitor Self-Registration QR Code" onClose={() => setQr(false)}>
+        <div className="text-center p-2">
+          <div className="inline-block p-4 bg-white rounded-2xl border border-slate-200 shadow-xs">
+            <QRCodeSVG value={link} size={180} />
+          </div>
+          <p className="mt-4 text-xs font-medium text-slate-700">
+            Print and mount this QR code at Security Gate Turnstiles. Visitors scan with their smartphones to submit personal details, take a photo, and execute the FORM-1839 health declaration.
+          </p>
+          <div className="mt-3 p-2 bg-slate-50 rounded-lg border border-slate-200 text-[11px] font-mono text-slate-600 break-all">
+            {link}
+          </div>
+          <div className="mt-4 flex justify-center gap-2">
+            <Button tone="secondary" onClick={() => setQr(false)}>
+              Close
+            </Button>
+            <Button icon={ExternalLink} onClick={() => window.open(link, '_blank')}>
+              Open Form Link
+            </Button>
+          </div>
         </div>
       </Modal>
+
+      {/* Image Preview Modal */}
       {previewPhoto && (
         <ImagePreviewModal
           src={previewPhoto.src}
@@ -431,6 +604,6 @@ export default function Visitors() {
           onClose={() => setPreviewPhoto(null)}
         />
       )}
-    </>
+    </div>
   )
 }

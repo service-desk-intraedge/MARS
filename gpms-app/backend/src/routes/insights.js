@@ -60,7 +60,7 @@ dashboardRouter.get('/analytics', requirePermission('analytics'), async (req, re
   const { from, to } = parse(rangeSchema, req.query)
   const range = [from, to]
   const inRange = `gp.deleted_at IS NULL AND gp.created_at >= $1::date AND gp.created_at < ($2::date + interval '1 day')`
-  const [byType, turnaround, daily, topParties, visitors] = await Promise.all([
+  const [byType, turnaround, daily, topParties, visitors, financialSummary, weighbridgeStats, rgpStats] = await Promise.all([
     query(`SELECT gate_pass_type AS type, status, count(*)::int AS n FROM gate_passes gp WHERE ${inRange} GROUP BY 1, 2`, range),
     query(
       `SELECT gate_pass_type AS type, avg(extract(epoch FROM decided_at - created_at) / 3600)::float AS avg_hours, count(*)::int AS decided
@@ -73,7 +73,10 @@ dashboardRouter.get('/analytics', requirePermission('analytics'), async (req, re
       range,
     ),
     query(`SELECT v.name, sum(gp.total_value)::float AS value, count(*)::int AS n FROM gate_passes gp JOIN vendors v ON v.id = gp.vendor_id WHERE ${inRange} GROUP BY v.name ORDER BY value DESC LIMIT 5`, range),
-    one(`SELECT count(*)::int AS n FROM visitor_gate_passes WHERE created_at >= $1::date AND created_at < ($2::date + interval '1 day')`, range),
+    one(`SELECT count(*)::int AS n, count(*) FILTER (WHERE in_time IS NOT NULL AND out_time IS NULL)::int as inside FROM visitor_gate_passes WHERE created_at >= $1::date AND created_at < ($2::date + interval '1 day')`, range),
+    one(`SELECT COALESCE(sum(total_value), 0)::float as total_material_value, COALESCE(sum(freight_amount), 0)::float as total_freight, count(DISTINCT vendor_id)::int as active_vendors FROM gate_passes gp WHERE ${inRange}`, range),
+    one(`SELECT count(*)::int as total_weighments, COALESCE(sum(net_weight), 0)::float as total_net_kg FROM weighbridge_entries WHERE created_at >= $1::date AND created_at < ($2::date + interval '1 day')`, range),
+    one(`SELECT count(*)::int as total_rgp, count(*) FILTER (WHERE gp.gate_status = 'Exited' AND COALESCE(r.revised_return_date, r.expected_return_date) < current_date AND r.returned_at IS NULL)::int as overdue_rgp FROM gate_passes gp JOIN rgp_details r ON r.gate_pass_id = gp.id WHERE gp.gate_pass_type = 'RGP' AND gp.deleted_at IS NULL AND gp.created_at >= $1::date AND gp.created_at < ($2::date + interval '1 day')`, range),
   ])
   const types = Object.keys(PASS_TYPES).map((t) => {
     const rows = byType.rows.filter((r) => r.type === t)
@@ -87,8 +90,17 @@ dashboardRouter.get('/analytics', requirePermission('analytics'), async (req, re
       passes: types.reduce((s, t) => s + t.Pending + t.Approved + t.Rejected, 0),
       approved: types.reduce((s, t) => s + t.Approved, 0),
       rejected: types.reduce((s, t) => s + t.Rejected, 0),
+      pending: types.reduce((s, t) => s + t.Pending, 0),
       visitors: visitors.n,
+      visitorsInside: visitors.inside,
       avgTurnaroundHours: decided ? turnaround.rows.reduce((s, r) => s + r.avg_hours * r.decided, 0) / decided : null,
+      totalMaterialValue: financialSummary.total_material_value,
+      totalFreight: financialSummary.total_freight,
+      activeVendors: financialSummary.active_vendors,
+      totalWeighments: weighbridgeStats.total_weighments,
+      totalNetWeightMt: +(weighbridgeStats.total_net_kg / 1000).toFixed(2),
+      totalRgp: rgpStats.total_rgp,
+      overdueRgp: rgpStats.overdue_rgp,
     },
     turnaroundByType: turnaround.rows.map((r) => ({ type: r.type, avgHours: r.avg_hours })),
     daily: daily.rows.map((r) => ({ day: r.day, count: r.n })),

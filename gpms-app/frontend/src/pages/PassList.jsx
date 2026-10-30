@@ -1,17 +1,22 @@
-import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
-import { Plus } from 'lucide-react'
+import { useEffect, useState, useMemo } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
+import { 
+  Plus, Search, X, ChevronLeft, ChevronRight, FileOutput, Undo2, 
+  FileX, ArrowDownToLine, ArrowLeftRight, CheckCircle2, Clock, 
+  AlertTriangle, XCircle, Filter, Calendar
+} from 'lucide-react'
 import { qs, useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { PASS_TYPES } from '../constants.js'
-import { Badge, Button, Card, ErrorState, Input, Loading, PageHeader, Stat, Table, Tabs, fmtDateTime, inr } from '../components/ui.jsx'
+import { Badge, Button, Card, ErrorState, Input, Loading, PageHeader, Table, Tabs, fmtDateTime, inr, fmtDate } from '../components/ui.jsx'
 import { PassDetailModal } from '../components/PassDetailModal.jsx'
 
-const PAGE = 50
+const PAGE = 25
 
 export default function PassList() {
   const { type } = useParams()
   const { user, can } = useAuth()
+  const navigate = useNavigate()
   const [tab, setTab] = useState('All')
   const [q, setQ] = useState('')
   const [term, setTerm] = useState('')
@@ -32,27 +37,131 @@ export default function PassList() {
   const seeAll = ['approver', 'security', 'store', 'admin'].includes(user.role)
   const counts = data?.counts || {}
 
+  const IconComponent = {
+    NRGP: FileOutput,
+    RGP: Undo2,
+    SCRAP: FileX,
+    INWARD: ArrowDownToLine,
+    STORE: ArrowLeftRight,
+  }[type] || FileOutput
+
+  const today = new Date().toISOString().slice(0, 10)
+
   return (
     <>
       <PageHeader
         crumbs={[meta.short]}
         title={`${meta.short} Register`}
-        subtitle={seeAll ? 'All requests across the plant.' : 'Requests you have raised.'}
-        actions={can(type) && <Button icon={Plus} to={`/passes/${type}/new`}>New {meta.short}</Button>}
+        subtitle={seeAll ? 'Plant-wide gate pass requests and transit records.' : 'Gate pass requests raised by your department.'}
+        actions={
+          can(type) && (
+            <Button icon={Plus} to={`/passes/${type}/new`}>
+              New {meta.short}
+            </Button>
+          )
+        }
       />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Total" value={counts.total ?? '—'} />
-        <Stat label="Pending" value={counts.Pending ?? '—'} tone="text-amber-600" />
-        <Stat label="Approved" value={counts.Approved ?? '—'} tone="text-emerald-600" />
-        <Stat label="Rejected" value={counts.Rejected ?? '—'} tone="text-rose-600" />
+
+      {/* 4 Professional KPI Stat Cards */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {/* Total */}
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total {meta.short}</span>
+            <div className="p-1.5 rounded-lg bg-slate-100 text-slate-600">
+              <IconComponent size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">{counts.total ?? '—'}</div>
+          <div className="mt-1 text-[11px] text-slate-400">All registered passes</div>
+        </div>
+
+        {/* Pending */}
+        <div 
+          onClick={() => setTab('Pending')}
+          className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between cursor-pointer hover:border-amber-300 hover:bg-amber-50/20 transition"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">Pending</span>
+            <div className="p-1.5 rounded-lg bg-amber-50 text-amber-600">
+              <Clock size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl sm:text-3xl font-bold text-amber-600">{counts.Pending ?? 0}</div>
+          <div className="mt-1 text-[11px] text-slate-400">Awaiting approval</div>
+        </div>
+
+        {/* Approved */}
+        <div 
+          onClick={() => setTab('Approved')}
+          className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between cursor-pointer hover:border-emerald-300 hover:bg-emerald-50/20 transition"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Approved</span>
+            <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600">
+              <CheckCircle2 size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl sm:text-3xl font-bold text-emerald-600">{counts.Approved ?? 0}</div>
+          <div className="mt-1 text-[11px] text-slate-400">Clear for transit</div>
+        </div>
+
+        {/* Rejected */}
+        <div 
+          onClick={() => setTab('Rejected')}
+          className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between cursor-pointer hover:border-rose-300 hover:bg-rose-50/20 transition"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-rose-700">Rejected</span>
+            <div className="p-1.5 rounded-lg bg-rose-50 text-rose-600">
+              <XCircle size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl sm:text-3xl font-bold text-rose-600">{counts.Rejected ?? 0}</div>
+          <div className="mt-1 text-[11px] text-slate-400">Rejected or held</div>
+        </div>
       </div>
-      <Card className="mt-6" pad={false}>
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-2">
-          <Tabs value={tab} onChange={(t) => { setTab(t); setPage(0) }} tabs={['All', 'Pending', 'Approved', 'Rejected'].map((s) => ({ value: s, label: s }))} />
-          <div className="w-full pb-2 sm:w-72">
-            <Input placeholder="Search pass no., party, vehicle…" value={q} onChange={(e) => setQ(e.target.value)} />
+
+      {/* Main Register Card */}
+      <Card className="mt-6 min-w-0" pad={false}>
+        <div className="border-b border-slate-100 px-4 pt-2 sm:px-5">
+          <Tabs
+            value={tab}
+            onChange={(t) => { setTab(t); setPage(0) }}
+            tabs={['All', 'Pending', 'Approved', 'Rejected'].map((s) => ({
+              value: s,
+              label: s,
+              count: s === 'All' ? counts.total : counts[s],
+            }))}
+          />
+        </div>
+
+        {/* Search bar inside header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-50/50 border-b border-slate-100">
+          <div className="relative w-full sm:w-80">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Input
+              placeholder={`Search ${meta.short} no., party, vehicle...`}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              className="pl-9 pr-8 text-xs sm:text-sm py-2"
+            />
+            {q && (
+              <button
+                type="button"
+                onClick={() => setQ('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <div className="text-xs text-slate-500 font-medium">
+            {data?.data?.length ? `Showing ${page * PAGE + 1}–${page * PAGE + data.data.length} records` : ''}
           </div>
         </div>
+
         {error ? (
           <ErrorState error={error} onRetry={reload} />
         ) : loading && !data ? (
@@ -67,23 +176,55 @@ export default function PassList() {
                   key: 'passNo',
                   label: 'Gate Pass No.',
                   render: (p) => (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setSelectedPassId(p.id)
-                      }}
-                      className="font-semibold text-brand-600 hover:text-brand-800 hover:underline cursor-pointer text-left whitespace-nowrap"
-                    >
-                      {p.passNo}
-                    </button>
+                    <div className="flex flex-col">
+                      <span className="font-semibold text-brand-700">
+                        {p.passNo}
+                      </span>
+                      {p.isDirectEntry && (
+                        <span className="text-[10px] font-bold text-violet-700 mt-0.5">DIRECT ENTRY</span>
+                      )}
+                    </div>
                   ),
                 },
-                { key: 'createdAt', label: 'Date / Time', render: (p) => fmtDateTime(p.createdAt), className: 'whitespace-nowrap' },
-                { key: 'partyName', label: type === 'STORE' ? 'Movement' : 'Party' },
-                ...(seeAll ? [{ key: 'requester', label: 'Requester', render: (p) => p.requester.name }] : []),
-                ...(type !== 'STORE' ? [{ key: 'vehicleNo', label: 'Vehicle', render: (p) => p.vehicleNo || '—' }] : []),
-                { key: 'totalValue', label: 'Value', render: (p) => inr(p.totalValue), className: 'text-right' },
+                {
+                  key: 'createdAt',
+                  label: 'Date / Time',
+                  render: (p) => <span className="text-xs text-slate-600">{fmtDateTime(p.createdAt)}</span>,
+                },
+                {
+                  key: 'partyName',
+                  label: type === 'STORE' ? 'Movement' : 'Party',
+                  render: (p) => (
+                    <span className="font-medium text-slate-800 line-clamp-1" title={p.partyName}>
+                      {p.partyName || '—'}
+                    </span>
+                  ),
+                },
+                ...(seeAll
+                  ? [{
+                      key: 'requester',
+                      label: 'Requester',
+                      render: (p) => (
+                        <div className="flex flex-col">
+                          <span className="text-xs text-slate-800 font-medium">{p.requester?.name || '—'}</span>
+                          {p.department && <span className="text-[10px] text-slate-400">{p.department}</span>}
+                        </div>
+                      ),
+                    }]
+                  : []),
+                ...(type !== 'STORE'
+                  ? [{
+                      key: 'vehicleNo',
+                      label: 'Vehicle',
+                      render: (p) => <span className="text-xs font-semibold text-slate-900">{p.vehicleNo || '—'}</span>,
+                    }]
+                  : []),
+                {
+                  key: 'totalValue',
+                  label: 'Value',
+                  render: (p) => <span className="font-semibold text-slate-900">{inr(p.totalValue)}</span>,
+                  className: 'text-right',
+                },
                 ...(type === 'RGP'
                   ? [{
                       key: 'expectedReturnDate',
@@ -91,25 +232,65 @@ export default function PassList() {
                       render: (p) => {
                         if (p.returnedAt) return <Badge tone="Approved">Returned</Badge>
                         const d = p.revisedReturnDate || p.expectedReturnDate
-                        return p.gateStatus === 'Exited' && d < new Date().toISOString().slice(0, 10) ? <Badge tone="Rejected">Overdue {d}</Badge> : d
+                        const isOverdue = p.gateStatus === 'Exited' && d && d < today
+                        return isOverdue ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700 border border-rose-200">
+                            <AlertTriangle size={12} /> Overdue {fmtDate(d)}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-700">{fmtDate(d)}</span>
+                        )
                       },
                     }]
                   : []),
-                { key: 'status', label: 'Status', render: (p) => <div className="flex gap-1"><Badge>{p.status}</Badge>{p.isDirectEntry && <Badge tone="Direct">Direct</Badge>}</div> },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  render: (p) => (
+                    <div className="flex items-center gap-1.5">
+                      <Badge tone={p.status}>{p.status}</Badge>
+                      {p.gateStatus && p.gateStatus !== 'Pending' && (
+                        <span className="text-[10px] text-slate-500 hidden sm:inline">
+                          ({p.gateStatus})
+                        </span>
+                      )}
+                    </div>
+                  ),
+                },
               ]}
             />
-            <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-sm text-slate-500">
-              <span>{data.data.length ? `Showing ${page * PAGE + 1}–${page * PAGE + data.data.length}` : ''}</span>
-              <div className="flex gap-2">
-                <Button size="sm" tone="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
-                <Button size="sm" tone="secondary" disabled={data.data.length < PAGE} onClick={() => setPage(page + 1)}>Next</Button>
+
+            {/* Pagination Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 sm:px-5 text-xs text-slate-500">
+              <span>
+                Page <strong className="text-slate-800">{page + 1}</strong>
+              </span>
+              <div className="flex gap-1.5">
+                <Button
+                  size="sm"
+                  tone="secondary"
+                  disabled={page === 0}
+                  onClick={() => setPage(page - 1)}
+                  className="px-3 py-1 text-xs"
+                >
+                  <ChevronLeft size={14} /> Previous
+                </Button>
+                <Button
+                  size="sm"
+                  tone="secondary"
+                  disabled={data.data.length < PAGE}
+                  onClick={() => setPage(page + 1)}
+                  className="px-3 py-1 text-xs"
+                >
+                  Next <ChevronRight size={14} />
+                </Button>
               </div>
             </div>
           </>
         )}
       </Card>
 
-      {/* On-screen Gate Pass Detail Modal with option to navigate to full page */}
+      {/* On-screen Gate Pass Detail Modal */}
       <PassDetailModal
         passId={selectedPassId}
         open={!!selectedPassId}

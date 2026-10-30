@@ -9,9 +9,9 @@ export const fmtDateTime = (iso) =>
 
 export function PageHeader({ crumbs = [], title, subtitle, actions }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-6">
-      <div>
-        <div className="mb-2 flex items-center text-xs font-medium text-slate-500 uppercase tracking-wider">
+    <div className="mb-6 sm:mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0 flex-1">
+        <div className="mb-1.5 flex flex-wrap items-center text-xs font-medium text-slate-500 uppercase tracking-wider">
           {['GPMS', ...crumbs].map((c, i) => (
             <span key={c} className="flex items-center">
               {i > 0 && <span className="mx-2 text-slate-300">/</span>}
@@ -19,24 +19,24 @@ export function PageHeader({ crumbs = [], title, subtitle, actions }) {
             </span>
           ))}
         </div>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-900">{title}</h1>
-        {subtitle && <p className="mt-2 text-base text-slate-500">{subtitle}</p>}
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 break-words">{title}</h1>
+        {subtitle && <p className="mt-1 sm:mt-2 text-xs sm:text-base text-slate-500 break-words">{subtitle}</p>}
       </div>
-      {actions && <div className="no-print flex flex-wrap items-center gap-3">{actions}</div>}
+      {actions && <div className="no-print flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">{actions}</div>}
     </div>
   )
 }
 
 export function Card({ title, actions, children, className = '', pad = true }) {
   return (
-    <div className={`print-area rounded-2xl border border-slate-200/60 bg-white shadow-sm shadow-slate-200/50 ${className}`}>
+    <div className={`print-area min-w-0 rounded-2xl border border-slate-200/60 bg-white shadow-sm shadow-slate-200/50 ${className}`}>
       {(title || actions) && (
-        <div className="flex items-center justify-between gap-4 border-b border-slate-100 px-6 py-4">
-          <h2 className="text-base font-semibold tracking-tight text-slate-800">{title}</h2>
-          {actions}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-4 border-b border-slate-100 px-4 py-3 sm:px-6 sm:py-4">
+          {title && <h2 className="text-sm sm:text-base font-semibold tracking-tight text-slate-800 shrink-0">{title}</h2>}
+          {actions && <div className="min-w-0">{actions}</div>}
         </div>
       )}
-      <div className={pad ? 'p-6' : ''}>{children}</div>
+      <div className={pad ? 'p-4 sm:p-6' : ''}>{children}</div>
     </div>
   )
 }
@@ -129,15 +129,15 @@ export function Stat({ label, value, tone = 'text-slate-900', icon: Icon, sub })
 }
 
 export function Table({ columns, rows, empty = 'No records found', onRowClick, rowKey = 'id', compact = false, className = '' }) {
-  const padTh = compact ? 'px-3 py-3' : 'px-6 py-3.5'
-  const padTd = compact ? 'px-3 py-2.5' : 'px-6 py-4'
+  const padTh = compact ? 'px-3 py-2.5 sm:px-4 sm:py-3' : 'px-3 py-3 sm:px-5 sm:py-3.5'
+  const padTd = compact ? 'px-3 py-2 sm:px-4 sm:py-2.5' : 'px-3 py-2.5 sm:px-5 sm:py-3.5'
   return (
-    <div className={`overflow-x-auto ${className}`}>
-      <table className="w-full text-left text-sm">
+    <div className={`w-full overflow-x-auto ${className}`}>
+      <table className="w-full text-left text-xs sm:text-sm">
         <thead>
-          <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+          <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
             {columns.map((c) => (
-              <th key={c.key} className={`${padTh} whitespace-nowrap ${c.className || ''}`}>
+              <th key={c.key} className={`${padTh} ${c.className || ''}`}>
                 {c.label}
               </th>
             ))}
@@ -192,17 +192,17 @@ export function Modal({ open, title, onClose, children, footer, wide, hideClose 
 
 export function Tabs({ tabs, value, onChange }) {
   return (
-    <div className="flex gap-2 overflow-x-auto border-b border-slate-200">
+    <div className="flex gap-2 overflow-x-auto overflow-y-hidden no-scrollbar border-b border-slate-200">
       {tabs.map((t) => (
         <button
           key={t.value}
           onClick={() => onChange(t.value)}
-          className={`-mb-px border-b-2 px-4 py-3 text-sm font-semibold transition-colors whitespace-nowrap ${
+          className={`-mb-px border-b-2 px-3 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
             value === t.value ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
           }`}
         >
           {t.label}
-          {t.count !== undefined && <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${value === t.value ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-600'}`}>{t.count}</span>}
+          {t.count !== undefined && <span className={`ml-1.5 sm:ml-2 rounded-full px-2 py-0.5 text-[11px] sm:text-xs ${value === t.value ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-600'}`}>{t.count}</span>}
         </button>
       ))}
     </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, LogIn, LogOut, ScanLine, Undo2, XCircle, Camera } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, LogIn, LogOut, ScanLine, Undo2, XCircle, Camera, Calendar, Filter, X } from 'lucide-react'
 import { api, useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { GATE_STATUS_LABELS } from '../constants.js'
@@ -71,48 +71,70 @@ export default function Gate() {
   return (
     <>
       <PageHeader crumbs={['Security', 'Gate Entry / Exit']} title="Gate Entry / Exit Verification" subtitle="Scan the QR on the gate pass or type the pass / vehicle number." />
-      <div className="grid gap-6 lg:grid-cols-5">
-        <div className="space-y-6 lg:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           <Card title="Verify Gate Pass">
-            <form onSubmit={(e) => { e.preventDefault(); q.trim() && open(q.trim()) }} className="flex gap-2">
-              <Input autoFocus placeholder="e.g. NRGP-2026-0001 or TS08CD1122" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Gate pass or vehicle number" />
-              <Button icon={ScanLine} type="submit">Verify</Button>
+            <form onSubmit={(e) => { e.preventDefault(); q.trim() && open(q.trim()) }} className="flex flex-col gap-2 sm:flex-row">
+              <Input autoFocus placeholder="e.g. NRGP-2026-0001 or TS08CD1122" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Gate pass or vehicle number" className="flex-1" />
+              <Button icon={ScanLine} type="submit" className="shrink-0 w-full sm:w-auto">Verify</Button>
             </form>
             <p className="mt-2 text-xs text-slate-400">USB / Bluetooth QR scanners type the code into this box automatically.</p>
           </Card>
 
           {p && (
             <Card>
-              <div className={`flex items-center gap-3 rounded-lg p-4 ${valid ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>
-                {valid ? <CheckCircle2 size={28} /> : <XCircle size={28} />}
-                <div>
-                  <div className="font-bold">{valid ? 'VALID — Approved gate pass' : p.deletedAt ? 'INVALID — Pass deleted' : `NOT ALLOWED — Status: ${p.status}`}</div>
-                  <div className="text-sm">{p.passNo} · {p.typeLabel}</div>
+              <div className={`flex items-start gap-3 rounded-xl p-4 ${valid ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>
+                {valid ? <CheckCircle2 size={24} className="shrink-0 mt-0.5" /> : <XCircle size={24} className="shrink-0 mt-0.5" />}
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-sm sm:text-base leading-snug">{valid ? 'VALID — Approved gate pass' : p.deletedAt ? 'INVALID — Pass deleted' : `NOT ALLOWED — Status: ${p.status}`}</div>
+                  <div className="text-xs sm:text-sm text-slate-600 mt-0.5 break-all">{p.passNo} · {p.typeLabel}</div>
                 </div>
               </div>
-              <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
-                <dt className="text-slate-500">Party</dt><dd>{p.partyName}</dd>
-                <dt className="text-slate-500">Vehicle</dt><dd className="font-semibold">{p.vehicleNo || '—'}</dd>
-                <dt className="text-slate-500">Driver</dt><dd>{p.driverName || '—'}</dd>
-                <dt className="text-slate-500">Value amount</dt><dd>{inr(p.items.reduce((acc, i) => acc + Number(i.approxValue || 0), 0))}</dd>
-                {p.type === 'RGP' && (<><dt className="text-slate-500">Expected return</dt><dd>{fmtDate(p.revisedReturnDate || p.expectedReturnDate)}</dd></>)}
-                <dt className="text-slate-500">Gate status</dt><dd><Badge tone="neutral">{GATE_STATUS_LABELS[p.gateStatus]}</Badge></dd>
+              <dl className="mt-4 grid grid-cols-1 gap-y-2.5 sm:grid-cols-2 sm:gap-x-4 text-sm">
+                <div className="flex flex-col sm:contents">
+                  <dt className="text-xs sm:text-sm font-medium text-slate-500">Party</dt>
+                  <dd className="text-slate-800 break-words">{p.partyName || '—'}</dd>
+                </div>
+                <div className="flex flex-col sm:contents">
+                  <dt className="text-xs sm:text-sm font-medium text-slate-500">Vehicle</dt>
+                  <dd className="font-semibold text-slate-900 break-words">{p.vehicleNo || '—'}</dd>
+                </div>
+                <div className="flex flex-col sm:contents">
+                  <dt className="text-xs sm:text-sm font-medium text-slate-500">Driver</dt>
+                  <dd className="text-slate-800 break-words">{p.driverName || '—'}</dd>
+                </div>
+                <div className="flex flex-col sm:contents">
+                  <dt className="text-xs sm:text-sm font-medium text-slate-500">Value amount</dt>
+                  <dd className="font-medium text-slate-900">{inr(p.items.reduce((acc, i) => acc + Number(i.approxValue || 0), 0))}</dd>
+                </div>
+                {p.type === 'RGP' && (
+                  <div className="flex flex-col sm:contents">
+                    <dt className="text-xs sm:text-sm font-medium text-slate-500">Expected return</dt>
+                    <dd className="text-slate-800">{fmtDate(p.revisedReturnDate || p.expectedReturnDate)}</dd>
+                  </div>
+                )}
+                <div className="flex flex-col sm:contents">
+                  <dt className="text-xs sm:text-sm font-medium text-slate-500">Gate status</dt>
+                  <dd className="pt-0.5"><Badge tone="neutral">{GATE_STATUS_LABELS[p.gateStatus]}</Badge></dd>
+                </div>
                 {p.gatePhoto && (
-                  <>
-                    <dt className="text-slate-500">Gate Photo</dt>
+                  <div className="flex flex-col sm:contents">
+                    <dt className="text-xs sm:text-sm font-medium text-slate-500">Gate Photo</dt>
                     <dd>
                       <button
                         type="button"
                         onClick={() => setPreviewPhoto({ src: p.gatePhoto, title: `Gate Verification Photo: ${p.passNo}` })}
-                        className="text-xs font-semibold text-brand-600 hover:underline inline-flex items-center gap-1"
+                        className="text-xs font-semibold text-brand-600 hover:underline inline-flex items-center gap-1.5 py-0.5"
                       >
                         <Camera size={14} /> View Captured Photo
                       </button>
                     </dd>
-                  </>
+                  </div>
                 )}
               </dl>
-              <Link to={`/pass/${p.id}`} className="mt-2 inline-block text-xs text-brand-600 hover:underline">View full pass →</Link>
+              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                <Link to={`/pass/${p.id}`} className="text-xs font-medium text-brand-600 hover:underline">View full pass details →</Link>
+              </div>
 
               {valid && !done && (
                 <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
@@ -132,10 +154,10 @@ export default function Gate() {
                     />
                   </div>
 
-                  <div className="flex flex-wrap gap-2 pt-2">
-                    {p.direction === 'Outward' && p.gateStatus === 'AwaitingGate' && <Button icon={LogOut} disabled={busy || (p.sealNo && !seal)} onClick={() => record('exit')}>Allow Exit</Button>}
-                    {p.direction === 'Inward' && p.gateStatus === 'AwaitingGate' && <Button icon={LogIn} disabled={busy} onClick={() => record('enter')}>Allow Entry</Button>}
-                    {p.type === 'RGP' && p.gateStatus === 'Exited' && <Button tone="success" icon={Undo2} disabled={busy} onClick={() => record('return')}>Mark Returned (Inward)</Button>}
+                  <div className="flex flex-col sm:flex-row flex-wrap gap-2 pt-2">
+                    {p.direction === 'Outward' && p.gateStatus === 'AwaitingGate' && <Button icon={LogOut} disabled={busy || (p.sealNo && !seal)} onClick={() => record('exit')} className="w-full sm:w-auto">Allow Exit</Button>}
+                    {p.direction === 'Inward' && p.gateStatus === 'AwaitingGate' && <Button icon={LogIn} disabled={busy} onClick={() => record('enter')} className="w-full sm:w-auto">Allow Entry</Button>}
+                    {p.type === 'RGP' && p.gateStatus === 'Exited' && <Button tone="success" icon={Undo2} disabled={busy} onClick={() => record('return')} className="w-full sm:w-auto">Mark Returned (Inward)</Button>}
                   </div>
                 </div>
               )}
@@ -147,16 +169,40 @@ export default function Gate() {
         <Card 
           title="Expected at the Gate" 
           actions={
-            <div className="flex items-center gap-3">
-              <label className="flex items-center gap-1.5 text-xs text-slate-500">
-                From <Input type="datetime-local" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="w-auto py-1 text-xs" title="From date and time" />
+            <div className="flex items-center gap-1.5 text-xs">
+              <label className="flex items-center gap-1 text-slate-500 font-medium">
+                <span className="text-[11px]">From</span>
+                <input
+                  type="datetime-local"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="w-[125px] sm:w-auto rounded-lg border border-slate-200 bg-slate-50/80 px-1.5 py-1 text-[11px] sm:text-xs text-slate-700 shadow-2xs focus:border-brand-500 focus:bg-white focus:outline-none"
+                  title="From date and time"
+                />
               </label>
-              <label className="flex items-center gap-1.5 text-xs text-slate-500">
-                To <Input type="datetime-local" value={toDate} onChange={(e) => setToDate(e.target.value)} className="w-auto py-1 text-xs" title="To date and time" />
+              <label className="flex items-center gap-1 text-slate-500 font-medium">
+                <span className="text-[11px]">To</span>
+                <input
+                  type="datetime-local"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="w-[125px] sm:w-auto rounded-lg border border-slate-200 bg-slate-50/80 px-1.5 py-1 text-[11px] sm:text-xs text-slate-700 shadow-2xs focus:border-brand-500 focus:bg-white focus:outline-none"
+                  title="To date and time"
+                />
               </label>
+              {(fromDate || toDate) && (
+                <button
+                  type="button"
+                  onClick={() => { setFromDate(''); setToDate('') }}
+                  className="inline-flex items-center justify-center rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+                  title="Clear date filters"
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
           } 
-          className="lg:col-span-3" 
+          className="lg:col-span-3 min-w-0" 
           pad={false}
         >
           {!awaiting.data ? (
@@ -167,19 +213,23 @@ export default function Gate() {
               empty="No approved passes waiting"
               onRowClick={(x) => { setQ(x.passNo); open(x.passNo) }}
               columns={[
-                { key: 'passNo', label: 'Pass No.', render: (x) => <span className="font-semibold">{x.passNo}</span> },
-                { key: 'vehicleNo', label: 'Vehicle' },
-                { key: 'partyName', label: 'Party' },
-                { key: 'dir', label: 'Expected', render: (x) => (x.gateStatus === 'Exited' ? 'Return (RGP)' : x.direction === 'Inward' ? 'Entry' : 'Exit') },
+                { key: 'passNo', label: 'Pass No.', render: (x) => <span className="font-semibold text-brand-700 whitespace-nowrap">{x.passNo}</span> },
+                { key: 'vehicleNo', label: 'Vehicle', render: (x) => <span className="font-medium whitespace-nowrap">{x.vehicleNo || '—'}</span> },
+                { key: 'partyName', label: 'Party', render: (x) => <span className="max-w-[160px] truncate block" title={x.partyName}>{x.partyName || '—'}</span> },
+                { key: 'dir', label: 'Expected', render: (x) => (
+                  <Badge tone={x.gateStatus === 'Exited' ? 'info' : x.direction === 'Inward' ? 'Approved' : 'Pending'}>
+                    {x.gateStatus === 'Exited' ? 'Return (RGP)' : x.direction === 'Inward' ? 'Entry' : 'Exit'}
+                  </Badge>
+                )},
                 {
                   key: 'due',
                   label: 'Due',
                   render: (x) => {
                     if (x.gateStatus === 'Exited') {
                       const rd = x.revisedReturnDate || x.expectedReturnDate
-                      return <span className={rd < new Date().toISOString().slice(0, 10) ? 'font-medium text-rose-600' : ''}>{fmtDate(rd)}</span>
+                      return <span className={rd < new Date().toISOString().slice(0, 10) ? 'font-medium text-rose-600 whitespace-nowrap' : 'whitespace-nowrap'}>{fmtDate(rd)}</span>
                     }
-                    return fmtDateTime(x.decidedAt || x.createdAt)
+                    return <span className="whitespace-nowrap">{fmtDateTime(x.decidedAt || x.createdAt)}</span>
                   }
                 },
               ]}

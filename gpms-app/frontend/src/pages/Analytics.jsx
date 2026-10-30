@@ -585,120 +585,180 @@ function StandardAnalyticsView({ data, error, reload, range, setRange }) {
   const t = data.totals
   const decided = t.approved + t.rejected
   const byType = data.byType.map((r) => ({ ...r, name: PASS_TYPES[r.type]?.short || r.type }))
-  const byStatus = ['Pending', 'Approved', 'Rejected'].map((s) => ({
-    name: s,
-    value: byType.reduce((sum, r) => sum + (r[s] || 0), 0),
-  }))
+  const byStatus = [
+    { name: 'Approved', value: t.approved || 0, color: '#10b981' },
+    { name: 'Pending', value: t.pending || 0, color: '#f59e0b' },
+    { name: 'Rejected', value: t.rejected || 0, color: '#f43f5e' },
+  ].filter((x) => x.value > 0)
 
   return (
     <>
-      <Card className="mb-6">
-        <div className="grid gap-4 sm:w-96 sm:grid-cols-2">
-          <Field label="From">
-            <Input
+      {/* Top Filter & Date Range Bar */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Analysis Period</span>
+          <span className="text-xs text-slate-400">· Filter operations, logistics and financial figures</span>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-slate-500">From</span>
+            <input
               type="date"
               value={range.from}
               max={range.to}
               onChange={(e) => setRange({ ...range, from: e.target.value })}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
             />
-          </Field>
-          <Field label="To">
-            <Input
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-slate-500">To</span>
+            <input
               type="date"
               value={range.to}
               min={range.from}
               onChange={(e) => setRange({ ...range, to: e.target.value })}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
             />
-          </Field>
+          </div>
+          <button
+            onClick={() => reload()}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 transition-colors"
+          >
+            Refresh
+          </button>
         </div>
-      </Card>
-
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Gate passes" value={t.passes} />
-        <Stat
-          label="Avg. approval turnaround"
-          value={t.avgTurnaroundHours == null ? '—' : `${t.avgTurnaroundHours.toFixed(1)} h`}
-          sub="Submitted → decision"
-          tone="text-brand-600"
-        />
-        <Stat
-          label="Approval rate"
-          value={decided ? `${Math.round((t.approved / decided) * 100)}%` : '—'}
-          tone="text-emerald-600"
-        />
-        <Stat label="Visitors" value={t.visitors} />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <Card title="Requests by type & status" className="lg:col-span-2">
+      {/* High-Level Business KPI Grid */}
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6 mb-6">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Gate Passes</div>
+          <div className="mt-2 text-2xl font-bold text-slate-900">{t.passes}</div>
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+            <span className="text-emerald-600 font-semibold">{t.approved} app.</span>
+            <span>·</span>
+            <span className="text-amber-600 font-semibold">{t.pending} pend.</span>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Material Value</div>
+          <div className="mt-2 text-2xl font-bold text-indigo-700">{inr(t.totalMaterialValue || 0)}</div>
+          <div className="mt-1 text-[11px] text-slate-400">Total goods in transit</div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Freight Spend</div>
+          <div className="mt-2 text-2xl font-bold text-slate-800">{inr(t.totalFreight || 0)}</div>
+          <div className="mt-1 text-[11px] text-slate-400">Dispatched freight</div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Approval SLA</div>
+          <div className="mt-2 text-2xl font-bold text-blue-600">
+            {t.avgTurnaroundHours == null ? '—' : `${t.avgTurnaroundHours.toFixed(1)} h`}
+          </div>
+          <div className="mt-1 text-[11px] text-emerald-600 font-medium">
+            {decided ? `${Math.round((t.approved / decided) * 100)}% approval rate` : 'No decisions'}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Weighbridge Load</div>
+          <div className="mt-2 text-2xl font-bold text-slate-800">{t.totalNetWeightMt || 0} <span className="text-xs font-normal text-slate-500">MT</span></div>
+          <div className="mt-1 text-[11px] text-slate-500">{t.totalWeighments || 0} gross/tare weighments</div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Visitors & Gates</div>
+          <div className="mt-2 text-2xl font-bold text-slate-800">{t.visitors || 0}</div>
+          <div className="mt-1 text-[11px] text-emerald-600 font-medium">
+            {t.visitorsInside || 0} currently on premises
+          </div>
+        </div>
+      </div>
+
+      {/* Main Charts & Analytics Visuals */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card title="Pass Volume by Movement Type" className="lg:col-span-2">
           <div className="h-72">
-            <ResponsiveContainer>
-              <BarChart data={byType}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={byType} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                 <XAxis dataKey="name" {...axis} />
                 <YAxis allowDecimals={false} width={28} {...axis} />
-                <Tooltip cursor={{ fill: '#f1f5f9' }} />
+                <Tooltip cursor={{ fill: '#f8fafc' }} />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-                {Object.entries(STATUS_COLORS).map(([k, col]) => (
-                  <Bar key={k} dataKey={k} stackId="a" fill={col} />
-                ))}
+                <Bar key="Approved" dataKey="Approved" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
+                <Bar key="Pending" dataKey="Pending" stackId="a" fill="#f59e0b" radius={[0, 0, 0, 0]} />
+                <Bar key="Rejected" dataKey="Rejected" stackId="a" fill="#f43f5e" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </Card>
 
-        <Card title="Status split">
-          <div className="h-72">
-            <ResponsiveContainer>
-              <PieChart>
-                <Pie
-                  data={byStatus}
-                  dataKey="value"
-                  nameKey="name"
-                  innerRadius={55}
-                  outerRadius={90}
-                  paddingAngle={2}
-                >
-                  {byStatus.map((s) => (
-                    <Cell key={s.name} fill={STATUS_COLORS[s.name]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-              </PieChart>
-            </ResponsiveContainer>
+        <Card title="Decision & Status Distribution">
+          <div className="h-72 flex flex-col items-center justify-center">
+            {byStatus.length === 0 ? (
+              <div className="text-xs text-slate-400">No pass activity recorded in this period</div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={byStatus}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={55}
+                    outerRadius={85}
+                    paddingAngle={3}
+                  >
+                    {byStatus.map((s) => (
+                      <Cell key={s.name} fill={s.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                  <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </Card>
 
-        <Card title="Daily request volume" className="lg:col-span-2">
+        <Card title="Daily Movement & Pass Velocity" className="lg:col-span-2">
           <div className="h-64">
-            <ResponsiveContainer>
-              <LineChart data={data.daily.map((d) => ({ day: d.day.slice(5), Requests: d.count }))}>
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={data.daily.map((d) => ({ day: d.day.slice(5), Passes: d.count }))} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                 <XAxis dataKey="day" {...axis} />
                 <YAxis allowDecimals={false} width={28} {...axis} />
                 <Tooltip />
-                <Line type="monotone" dataKey="Requests" stroke="#4b45e0" strokeWidth={2} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="Passes" stroke="#2563eb" strokeWidth={2.5} dot={{ r: 3, fill: '#2563eb' }} activeDot={{ r: 5 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
         </Card>
 
-        <Card title="Top parties by value" pad={false}>
-          {data.topParties.length === 0 && (
-            <div className="p-6 text-center text-sm text-slate-400">No data</div>
-          )}
-          {data.topParties.map((p) => (
-            <div
-              key={p.name}
-              className="flex justify-between gap-3 border-b border-slate-100 px-5 py-3 text-sm last:border-0"
-            >
-              <span className="truncate">
-                {p.name} <span className="text-xs text-slate-400">({p.n})</span>
-              </span>
-              <span className="font-semibold">{inr(p.value)}</span>
+        <Card title="Top Business Partners by Material Value" pad={false}>
+          {data.topParties.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">No partner movement data in selected range</div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {data.topParties.map((p, idx) => (
+                <div key={p.name} className="flex items-center justify-between px-5 py-3.5 text-xs hover:bg-slate-50/60 transition-colors">
+                  <div className="flex items-center gap-2.5 truncate">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">
+                      {idx + 1}
+                    </span>
+                    <span className="font-medium text-slate-800 truncate" title={p.name}>
+                      {p.name}
+                    </span>
+                    <span className="text-[11px] text-slate-400">({p.n} passes)</span>
+                  </div>
+                  <span className="font-bold text-slate-900 shrink-0">{inr(p.value)}</span>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </Card>
       </div>
     </>

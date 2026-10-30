@@ -71,20 +71,54 @@ function PassQueue({ onChanged, onPreview, q = '' }) {
   }
 
   const counts = list.data?.counts || {}
+  const allEligibleIds = rows.filter((p) => !(mine(p) && user.role !== 'admin')).map((p) => p.id)
+  const isAllChecked = allEligibleIds.length > 0 && allEligibleIds.every((id) => checked.includes(id))
+
+  const toggleSelectAll = () => {
+    if (isAllChecked) {
+      setChecked([])
+    } else {
+      setChecked(allEligibleIds)
+    }
+  }
+
   return (
     <div className="grid gap-6 lg:grid-cols-5">
-      <Card className="lg:col-span-3" pad={false}>
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-1">
+      <Card className="lg:col-span-3 min-w-0" pad={false}>
+        <div className="border-b border-slate-200 px-4 sm:px-5">
           <Tabs value={tab} onChange={(t) => { setTab(t); setSelectedId(null); setChecked([]) }} tabs={['Pending', 'Approved', 'Rejected'].map((s) => ({ value: s, label: s, count: counts[s] }))} />
-          {tab === 'Pending' && <Button size="sm" tone="secondary" icon={CheckCheck} disabled={!checked.length || busy} onClick={bulk}>Bulk Approve{checked.length ? ` (${checked.length})` : ''}</Button>}
         </div>
+        {tab === 'Pending' && rows.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5 sm:px-5">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                checked={isAllChecked}
+                onChange={toggleSelectAll}
+                disabled={allEligibleIds.length === 0}
+              />
+              <span>Select all ({allEligibleIds.length})</span>
+            </label>
+            <Button
+              size="sm"
+              tone={checked.length ? 'primary' : 'secondary'}
+              icon={CheckCheck}
+              disabled={!checked.length || busy}
+              onClick={bulk}
+              className="text-xs py-1.5 px-3"
+            >
+              Bulk Approve{checked.length ? ` (${checked.length})` : ''}
+            </Button>
+          </div>
+        )}
         {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data ? <Loading /> : rows.length === 0 && <div className="p-10 text-center text-sm text-slate-400">Nothing here 🎉</div>}
         {rows.map((p) => (
-          <div key={p.id} onClick={() => setSelectedId(p.id)} className={`flex cursor-pointer items-center gap-3 border-b border-slate-100 px-5 py-3.5 last:border-0 ${selected?.id === p.id ? 'bg-brand-50/60' : 'hover:bg-slate-50'}`}>
+          <div key={p.id} onClick={() => setSelectedId(p.id)} className={`flex cursor-pointer items-center gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 last:border-0 ${selected?.id === p.id ? 'bg-brand-50/60' : 'hover:bg-slate-50'}`}>
             {tab === 'Pending' && (
               <input
                 type="checkbox"
-                className="h-4 w-4"
+                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                 disabled={mine(p) && user.role !== 'admin'}
                 title={mine(p) && user.role !== 'admin' ? 'You cannot approve your own request' : ''}
                 checked={checked.includes(p.id)}
@@ -353,14 +387,33 @@ export default function Approvals() {
   return (
     <>
       <PageHeader crumbs={['Approvals']} title="Pending Approvals" subtitle="Review gate passes, visitor requests and weighments awaiting your decision." />
-      <div className="mb-8 flex flex-wrap gap-3">
+      <div className="mb-6 flex flex-wrap gap-2 sm:gap-3">
         {[
           ['passes', 'Gate Passes', s?.pendingPasses],
           ['visitors', 'Visitors', s?.pendingVisitors],
           ['weigh', 'Weighbridge', s?.pendingWeighments],
         ].map(([k, l, n]) => (
-          <button key={k} onClick={() => handleTabChange(k)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition-all shadow-sm ${kind === k ? 'bg-brand-600 text-white shadow-brand-600/30 ring-2 ring-brand-600 ring-offset-2 ring-offset-slate-50' : 'bg-white text-slate-600 border border-slate-200/60 hover:bg-slate-50 hover:text-slate-900'}`}>
-            {l}{n !== undefined ? <span className={`ml-2 inline-flex items-center justify-center rounded-lg px-2 py-0.5 text-xs ${kind === k ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}`}>{n}</span> : ''}
+          <button
+            key={k}
+            onClick={() => handleTabChange(k)}
+            className={`rounded-xl px-3.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold transition-all shadow-xs ${
+              kind === k
+                ? 'bg-brand-600 text-white shadow-brand-600/30 ring-2 ring-brand-600 ring-offset-2 ring-offset-slate-50'
+                : 'bg-white text-slate-600 border border-slate-200/60 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            {l}
+            {n !== undefined ? (
+              <span
+                className={`ml-1.5 sm:ml-2 inline-flex items-center justify-center rounded-lg px-2 py-0.5 text-[11px] sm:text-xs ${
+                  kind === k ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {n}
+              </span>
+            ) : (
+              ''
+            )}
           </button>
         ))}
       </div>

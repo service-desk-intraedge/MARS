@@ -375,127 +375,170 @@ export default function Registers() {
 
   return (
     <>
-      <PageHeader crumbs={['Security', 'Registers']} title={`${gate} Registers`} subtitle="Manage specific registers assigned to this gate." />
-      
-      <div className="mb-6 grid gap-4 sm:grid-cols-2">
-        <Card title="Select Gate & Register">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Gate">
-              <Select
-                value={gate}
-                disabled={user.role === 'security' && (user.gatePermissions?.length || 0) <= 1}
-                onChange={(e) => {
-                  setGate(e.target.value)
-                  if (e.target.value !== 'All Gates') setEntryGate(e.target.value)
-                }}
-                options={isAdmin ? ['All Gates', 'Gate 1', 'Gate 2', 'Gate 3'] : (user.gatePermissions || ['Gate 1', 'Gate 2', 'Gate 3'])}
-              />
-            </Field>
-            <Field label="Register (Subcategory)">
-              <Select
-                value={subcategory}
-                onChange={(e) => setSubcategory(e.target.value)}
-                options={availableSubcategories}
-              />
-            </Field>
-          </div>
-        </Card>
+      <PageHeader
+        crumbs={['Security', 'Registers']}
+        title={`${gate} Registers`}
+        subtitle="Manage and log gate register books assigned to this security post."
+      />
 
-        <Card title="New Entry">
-          <form onSubmit={submitForm} className="flex flex-col gap-4">
-            {gate === 'All Gates' && (
-              <Field label="Gate for New Entry" required hint="Choose gate to assign this record to">
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        {/* Left Column: Register Selector & Active Summary */}
+        <div className="space-y-4 lg:col-span-4 min-w-0">
+          <Card title="Select Gate & Register">
+            <div className="space-y-3.5">
+              <Field label="Gate Location">
                 <Select
-                  value={entryGate}
-                  onChange={(e) => setEntryGate(e.target.value)}
-                  options={['Gate 1', 'Gate 2', 'Gate 3']}
+                  value={gate}
+                  disabled={user.role === 'security' && (user.gatePermissions?.length || 0) <= 1}
+                  onChange={(e) => {
+                    setGate(e.target.value)
+                    if (e.target.value !== 'All Gates') setEntryGate(e.target.value)
+                  }}
+                  options={isAdmin ? ['All Gates', 'Gate 1', 'Gate 2', 'Gate 3'] : (user.gatePermissions || ['Gate 1', 'Gate 2', 'Gate 3'])}
                 />
               </Field>
-            )}
+              <Field label="Register (Subcategory)">
+                <Select
+                  value={subcategory}
+                  onChange={(e) => setSubcategory(e.target.value)}
+                  options={availableSubcategories}
+                />
+              </Field>
+            </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              {(tableSchema || []).map(col => {
-                if (shouldOmitFormField(col.name)) return null;
+            <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center justify-between text-xs">
+              <span className="text-slate-500 font-medium">Logged in Personnel:</span>
+              <span className="font-semibold text-slate-800">{user?.name}</span>
+            </div>
+          </Card>
 
-                const label = formatRegisterColLabel(col.name)
-                const type = ['int', 'numeric'].includes(col.type) ? 'number' : (col.type === 'date' ? 'date' : (col.type === 'time' ? 'time' : 'text'))
+          {/* Quick Counter Card */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Entries</span>
+              <div className="mt-1.5 text-2xl font-bold text-slate-900">{allRows.length}</div>
+              <div className="text-[10px] text-slate-400 truncate">{activeSubcategory}</div>
+            </div>
+            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-700">Matching</span>
+              <div className="mt-1.5 text-2xl font-bold text-brand-700">{filteredRecords.length}</div>
+              <div className="text-[10px] text-slate-400">Under filters</div>
+            </div>
+          </div>
+        </div>
 
-                if (isSecurityField(col.name)) {
-                  const securityVal = f[col.name] !== undefined ? f[col.name] : (user?.name || '')
+        {/* Right Column: New Entry Form */}
+        <div className="lg:col-span-8 min-w-0">
+          <Card 
+            title={
+              <div className="flex items-center gap-2">
+                <span>New Entry: {activeSubcategory}</span>
+                <Badge tone="info">{gate === 'All Gates' ? entryGate : gate}</Badge>
+              </div>
+            }
+          >
+            <form onSubmit={submitForm} className="space-y-4">
+              {gate === 'All Gates' && (
+                <Field label="Gate for New Entry" required hint="Choose gate to assign this record to">
+                  <Select
+                    value={entryGate}
+                    onChange={(e) => setEntryGate(e.target.value)}
+                    options={['Gate 1', 'Gate 2', 'Gate 3']}
+                  />
+                </Field>
+              )}
+
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                {(tableSchema || []).map(col => {
+                  if (shouldOmitFormField(col.name)) return null;
+
+                  const label = formatRegisterColLabel(col.name)
+                  const type = ['int', 'numeric'].includes(col.type) ? 'number' : (col.type === 'date' ? 'date' : (col.type === 'time' ? 'time' : 'text'))
+
+                  if (isSecurityField(col.name)) {
+                    const securityVal = f[col.name] !== undefined ? f[col.name] : (user?.name || '')
+                    return (
+                      <Field
+                        key={col.name}
+                        label={label}
+                        hint={`Captured from logged-in personnel (${user?.name || 'User'})`}
+                      >
+                        <Input
+                          type="text"
+                          value={securityVal}
+                          readOnly
+                          className="bg-slate-50 font-medium text-slate-800 cursor-not-allowed border-slate-200"
+                        />
+                      </Field>
+                    )
+                  }
+
+                  if (isTimeField(col)) {
+                    return (
+                      <Field key={col.name} label={label}>
+                        <div className="flex gap-2 items-center">
+                          <div className="flex-1 min-w-0">
+                            <Select
+                              placeholder="Select time..."
+                              options={TIME_OPTIONS}
+                              value={f[col.name] || ''}
+                              onChange={(e) => setF({ ...f, [col.name]: e.target.value })}
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            tone="secondary"
+                            size="sm"
+                            className="px-3 shrink-0"
+                            onClick={() => setF({ ...f, [col.name]: getCurrentTimeSlot() })}
+                            title="Set to current time"
+                          >
+                            Now
+                          </Button>
+                        </div>
+                      </Field>
+                    )
+                  }
+
                   return (
-                    <Field
-                      key={col.name}
-                      label={label}
-                      hint={`Captured from logged-in personnel (${user?.name || 'User'})`}
-                    >
+                    <Field key={col.name} label={label}>
                       <Input
-                        type="text"
-                        value={securityVal}
-                        readOnly
-                        className="bg-slate-50 font-medium text-slate-800 cursor-not-allowed border-slate-300"
+                        type={type}
+                        placeholder={col.name === 'driver_signature' ? 'Enter driver full name...' : `Enter ${label.toLowerCase()}...`}
+                        value={f[col.name] || ''}
+                        onChange={(e) => setF({ ...f, [col.name]: e.target.value })}
                       />
                     </Field>
                   )
-                }
+                })}
+              </div>
 
-                if (isTimeField(col)) {
-                  return (
-                    <Field key={col.name} label={label}>
-                      <div className="flex gap-2 items-center">
-                        <div className="flex-1">
-                          <Select
-                            placeholder="Select time..."
-                            options={TIME_OPTIONS}
-                            value={f[col.name] || ''}
-                            onChange={(e) => setF({ ...f, [col.name]: e.target.value })}
-                          />
-                        </div>
-                        <Button
-                          type="button"
-                          tone="secondary"
-                          size="sm"
-                          className="px-3 shrink-0"
-                          onClick={() => setF({ ...f, [col.name]: getCurrentTimeSlot() })}
-                          title="Set to current time"
-                        >
-                          Now
-                        </Button>
-                      </div>
-                    </Field>
-                  )
-                }
+              {tableSchema?.find(c => c.name === 'remarks') && (
+                <Field label="Remarks">
+                  <Input 
+                    value={f.remarks || ''} 
+                    onChange={(e) => setF({ ...f, remarks: e.target.value })} 
+                    placeholder="Optional security notes or observations..."
+                  />
+                </Field>
+              )}
 
-                return (
-                  <Field key={col.name} label={label}>
-                    <Input
-                      type={type}
-                      placeholder={col.name === 'driver_signature' ? 'Enter driver full name...' : ''}
-                      value={f[col.name] || ''}
-                      onChange={(e) => setF({ ...f, [col.name]: e.target.value })}
-                    />
-                  </Field>
-                )
-              })}
-            </div>
-            {tableSchema?.find(c => c.name === 'remarks') && (
-              <Field label="Remarks">
-                <Input value={f.remarks || ''} onChange={(e) => setF({ ...f, remarks: e.target.value })} />
-              </Field>
-            )}
+              <div className="border-t border-slate-100 pt-3">
+                <CameraCapture
+                  label="Physical Register Verification Photo / Person Snapshot"
+                  value={f.photo || ''}
+                  onChange={(val) => setF({ ...f, photo: val })}
+                />
+              </div>
 
-            <div className="border-t border-slate-100 pt-3">
-              <CameraCapture
-                label="Physical Register Verification Photo / Person Snapshot"
-                value={f.photo || ''}
-                onChange={(val) => setF({ ...f, photo: val })}
-              />
-            </div>
-
-            <div className="flex justify-end">
-              <Button type="submit" icon={Save} disabled={busy}>{busy ? 'Recording...' : 'Save Record'}</Button>
-            </div>
-          </form>
-        </Card>
+              <div className="flex items-center justify-end pt-2">
+                <Button type="submit" icon={Save} disabled={busy} className="w-full sm:w-auto">
+                  {busy ? 'Recording...' : 'Save Record'}
+                </Button>
+              </div>
+            </form>
+          </Card>
+        </div>
       </div>
 
       <Card

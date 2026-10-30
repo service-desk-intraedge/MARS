@@ -13,9 +13,28 @@
   --color-navy-900: #10132e;
 }
 
+html, body, #root {
+  overflow-x: hidden;
+  max-width: 100vw;
+  width: 100%;
+}
+
 body {
   @apply bg-slate-50 text-slate-800 antialiased selection:bg-brand-100 selection:text-brand-900;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Hide scrollbar for clean tab headers, compact views, and seamless table layouts */
+.no-scrollbar::-webkit-scrollbar,
+div:has(> table)::-webkit-scrollbar,
+.overflow-x-auto::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar,
+div:has(> table),
+.overflow-x-auto {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 @media print {

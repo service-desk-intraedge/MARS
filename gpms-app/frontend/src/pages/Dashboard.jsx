@@ -1,18 +1,24 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlarmClock, ArrowDownToLine, ArrowLeftRight, CheckSquare, DoorOpen, FileOutput, FileX, Plus, QrCode, Scale, Truck, Undo2, Users } from 'lucide-react'
+import { 
+  AlarmClock, ArrowDownToLine, ArrowLeftRight, CheckSquare, DoorOpen, 
+  FileOutput, FileX, Plus, QrCode, Scale, Truck, Undo2, Users, 
+  ShieldCheck, BarChart3, FileBarChart, Clock, CheckCircle2, ChevronRight,
+  TrendingUp, Activity, AlertCircle, ArrowUpRight
+} from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
-import { Badge, Button, Card, ErrorState, Loading, PageHeader, Stat, fmtDate } from '../components/ui.jsx'
+import { ROLE_LABELS } from '../constants.js'
+import { Badge, Button, Card, ErrorState, Loading, PageHeader, inr, fmtDate } from '../components/ui.jsx'
 import { PassDetailModal } from '../components/PassDetailModal.jsx'
 
-const QUICK = [
-  { type: 'NRGP', label: 'New NRGP', icon: FileOutput },
-  { type: 'RGP', label: 'New RGP', icon: Undo2 },
-  { type: 'SCRAP', label: 'Scrap Outward', icon: FileX },
-  { type: 'INWARD', label: 'Inward', icon: ArrowDownToLine },
-  { type: 'STORE', label: 'Store Movement', icon: ArrowLeftRight },
+const PASS_ACTIONS = [
+  { type: 'NRGP', label: 'Non-Returnable Pass', short: 'NRGP', icon: FileOutput, tone: 'text-brand-600 bg-brand-50' },
+  { type: 'RGP', label: 'Returnable Pass', short: 'RGP', icon: Undo2, tone: 'text-indigo-600 bg-indigo-50' },
+  { type: 'SCRAP', label: 'Scrap Outward', short: 'Scrap', icon: FileX, tone: 'text-purple-600 bg-purple-50' },
+  { type: 'INWARD', label: 'Inward Material', short: 'Inward', icon: ArrowDownToLine, tone: 'text-emerald-600 bg-emerald-50' },
+  { type: 'STORE', label: 'Store Movement', short: 'Store', icon: ArrowLeftRight, tone: 'text-blue-600 bg-blue-50' },
 ]
 
 const greeting = () => {
@@ -20,68 +26,214 @@ const greeting = () => {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
 }
 
-function RecentList({ rows, empty, onSelect }) {
-  if (!rows.length) return <div className="p-8 text-center text-sm text-slate-400">{empty}</div>
-  return rows.map((p) => (
-    <button
-      key={p.id}
-      onClick={() => onSelect(p.id)}
-      className="flex w-full items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 text-left last:border-0 hover:bg-slate-50 cursor-pointer"
-    >
-      <div className="min-w-0">
-        <div className="font-semibold text-brand-600 hover:text-brand-800 hover:underline">
-          {p.passNo} {p.isDirectEntry && <Badge tone="Direct">Direct Entry</Badge>}
+function RecentPassList({ rows = [], empty = 'No recent gate passes', onSelect }) {
+  if (!rows.length) {
+    return <div className="p-8 text-center text-xs sm:text-sm text-slate-400">{empty}</div>
+  }
+
+  return (
+    <div className="divide-y divide-slate-100">
+      {rows.map((p) => (
+        <div
+          key={p.id}
+          onClick={() => onSelect(p.id)}
+          className="group flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 px-4 py-3 sm:px-5 sm:py-3.5 hover:bg-slate-50/80 cursor-pointer transition-colors"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-brand-700 group-hover:text-brand-800 text-xs sm:text-sm">
+                {p.passNo}
+              </span>
+              {p.isDirectEntry && <Badge tone="Direct">Direct</Badge>}
+              <span className="hidden sm:inline-block text-slate-300">·</span>
+              <span className="text-xs font-medium text-slate-700 hidden sm:inline-block truncate max-w-[140px]">
+                {p.typeLabel || p.type}
+              </span>
+            </div>
+            <div className="mt-0.5 truncate text-[11px] sm:text-xs text-slate-500">
+              {[p.partyName || p.vendor?.name, p.firstItem || (p.items && p.items[0]?.description), fmtDate(p.createdAt)].filter(Boolean).join(' · ')}
+            </div>
+          </div>
+          <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+            <span className="text-xs font-semibold text-slate-900 sm:text-right">
+              {p.totalValue ? inr(p.totalValue) : '—'}
+            </span>
+            <Badge tone={p.status}>{p.status}</Badge>
+          </div>
         </div>
-        <div className="truncate text-xs text-slate-500">
-          {[p.requester.name, p.partyName, p.firstItem, fmtDate(p.createdAt)].filter(Boolean).join(' · ')}
-        </div>
-      </div>
-      <Badge>{p.status}</Badge>
-    </button>
-  ))
+      ))}
+    </div>
+  )
 }
 
 export default function Dashboard() {
-  const { user, can } = useAuth()
+  const { user, can, activeGate } = useAuth()
   const navigate = useNavigate()
   const [selectedPassId, setSelectedPassId] = useState(null)
+
   const dash = useApi('/dashboard')
   const recent = useApi('/gate-passes?limit=6')
 
   if (dash.error) return <ErrorState error={dash.error} onRetry={dash.reload} />
   if (!dash.data) return <Loading />
-  const first = user.name.split(' ')[0]
 
-  if (dash.data.kind === 'personal') {
-    const c = dash.data.counts
+  const first = user?.name ? user.name.split(' ')[0] : 'User'
+  const roleCode = user?.role || 'requester'
+  const isPersonal = dash.data.kind === 'personal'
+
+  // Dynamic role-specific subtitle description
+  const roleSubtitle = {
+    admin: 'Plant-wide gate activity, approvals pipeline, and operational security overview.',
+    approver: 'Requests awaiting your review, active transit passes, and SLA tracking.',
+    security: `Active security checkpoint overview for ${activeGate || 'Gate Security'}.`,
+    store: 'Inventory movements, direct entries, and weighbridge transit records.',
+    vendor: 'Status of your inward dispatches and gate clearance progress.',
+    requester: "Track status of your raised passes and dispatch movements.",
+  }[roleCode] || 'Plant-wide gate activity overview.'
+
+  // Dynamic role-specific primary actions
+  const primaryQuickActions = [
+    can('approvals') && {
+      title: 'Pending Approvals',
+      desc: 'Review passes & weighments',
+      count: dash.data.stats?.pendingApprovals,
+      icon: CheckSquare,
+      to: '/approvals',
+      tone: 'text-amber-700 bg-amber-50 hover:border-amber-300',
+    },
+    can('gate') && {
+      title: 'Scan & Verify Pass',
+      desc: 'Barcode/QR gate check-in',
+      icon: QrCode,
+      to: '/gate',
+      tone: 'text-brand-700 bg-brand-50 hover:border-brand-300',
+    },
+    can('direct') && {
+      title: 'Direct Gate Pass',
+      desc: 'Store emergency issuance',
+      icon: DoorOpen,
+      to: '/direct',
+      tone: 'text-violet-700 bg-violet-50 hover:border-violet-300',
+    },
+    can('weighbridge') && {
+      title: 'Weighbridge Entry',
+      desc: 'Gross/Tare weight recording',
+      icon: Scale,
+      to: '/weighbridge',
+      tone: 'text-blue-700 bg-blue-50 hover:border-blue-300',
+    },
+    can('visitors') && {
+      title: 'Visitor Register',
+      desc: 'Guest check-in & badges',
+      count: dash.data.stats?.visitorsInside,
+      countLabel: 'inside',
+      icon: Users,
+      to: '/visitors',
+      tone: 'text-teal-700 bg-teal-50 hover:border-teal-300',
+    },
+    can('analytics') && {
+      title: 'Analytics & Insights',
+      desc: 'Plant performance KPIs',
+      icon: BarChart3,
+      to: '/analytics',
+      tone: 'text-indigo-700 bg-indigo-50 hover:border-indigo-300',
+    },
+  ].filter(Boolean)
+
+  // Personal View (End Users, Vendors, standard Requesters)
+  if (isPersonal) {
+    const c = dash.data.counts || {}
+    const authorizedNewPasses = PASS_ACTIONS.filter((q) => can(q.type))
+
     return (
       <>
         <PageHeader
           crumbs={['Dashboard']}
           title={`${greeting()}, ${first} 👋`}
-          subtitle="Here's the status of your requests."
-          actions={QUICK.some((q) => can(q.type)) && <Button icon={Plus} to={`/passes/${can('NRGP') ? 'NRGP' : 'INWARD'}/new`}>New Gate Pass</Button>}
+          subtitle={roleSubtitle}
+          actions={
+            authorizedNewPasses.length > 0 && (
+              <Button icon={Plus} to={`/passes/${authorizedNewPasses[0].type}/new`}>
+                New {authorizedNewPasses[0].short}
+              </Button>
+            )
+          }
         />
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Stat label="My Requests" value={c.total} />
-          <Stat label="Pending" value={c.Pending} tone="text-amber-600" />
-          <Stat label="Approved" value={c.Approved} tone="text-emerald-600" />
-          <Stat label="Rejected" value={c.Rejected} tone="text-rose-600" />
+
+        {/* 4 KPI summary cards for personal requests */}
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Requests</span>
+            <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">{c.total ?? 0}</div>
+            <div className="mt-1 text-[11px] text-slate-400">All submissions</div>
+          </div>
+          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">Pending Review</span>
+            <div className="mt-2 text-2xl sm:text-3xl font-bold text-amber-600">{c.Pending ?? 0}</div>
+            <div className="mt-1 text-[11px] text-slate-400">Awaiting approvers</div>
+          </div>
+          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">Approved</span>
+            <div className="mt-2 text-2xl sm:text-3xl font-bold text-emerald-600">{c.Approved ?? 0}</div>
+            <div className="mt-1 text-[11px] text-slate-400">Ready for movement</div>
+          </div>
+          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">Rejected / Hold</span>
+            <div className="mt-2 text-2xl sm:text-3xl font-bold text-rose-600">{c.Rejected ?? 0}</div>
+            <div className="mt-1 text-[11px] text-slate-400">Action required</div>
+          </div>
         </div>
-        <div className="mt-6 grid gap-6 lg:grid-cols-5">
-          <Card title="Quick Actions" className="lg:col-span-2">
-            <div className="grid grid-cols-2 gap-3">
-              {QUICK.filter((q) => can(q.type)).map(({ type, label, icon: Icon }) => (
-                <button key={type} onClick={() => navigate(`/passes/${type}/new`)} className="flex flex-col items-center gap-2 rounded-lg border border-slate-200 p-4 text-sm font-medium text-slate-700 transition hover:border-brand-400 hover:bg-brand-50/40">
-                  <Icon size={20} className="text-brand-600" /> {label}
+
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-5 items-start">
+          {/* Quick Actions Panel */}
+          <Card title="Raise a New Gate Pass" className="lg:col-span-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {authorizedNewPasses.map(({ type, label, short, icon: Icon, tone }) => (
+                <button
+                  key={type}
+                  onClick={() => navigate(`/passes/${type}/new`)}
+                  className="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200/80 p-3.5 text-left transition hover:border-brand-400 hover:bg-brand-50/30 group"
+                >
+                  <div className={`p-2 rounded-lg ${tone}`}>
+                    <Icon size={18} />
+                  </div>
+                  <div>
+                    <div className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-brand-700">
+                      {short}
+                    </div>
+                    <div className="text-[11px] text-slate-400 truncate max-w-[130px]">{label}</div>
+                  </div>
                 </button>
               ))}
             </div>
           </Card>
-          <Card title="My Recent Requests" className="lg:col-span-3" pad={false}>
-            {recent.data ? <RecentList rows={recent.data.data.slice(0, 5)} empty="No requests yet — use Quick Actions to raise one." onSelect={setSelectedPassId} /> : <Loading />}
+
+          {/* Recent Requests Table */}
+          <Card 
+            title="My Recent Requests" 
+            className="lg:col-span-3 min-w-0" 
+            pad={false}
+            actions={
+              <button 
+                onClick={() => navigate('/passes/NRGP')} 
+                className="text-xs font-semibold text-brand-600 hover:underline flex items-center gap-1"
+              >
+                View all <ChevronRight size={13} />
+              </button>
+            }
+          >
+            {recent.data ? (
+              <RecentPassList
+                rows={recent.data.data.slice(0, 5)}
+                empty="No requests yet — click above to raise your first pass."
+                onSelect={setSelectedPassId}
+              />
+            ) : (
+              <Loading />
+            )}
           </Card>
         </div>
+
         <PassDetailModal
           passId={selectedPassId}
           open={!!selectedPassId}
@@ -92,62 +244,226 @@ export default function Dashboard() {
     )
   }
 
-  const s = dash.data.stats
-  const chart = dash.data.activity.map((a) => ({ day: new Date(a.day).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit' }), Inward: a.inward, NRGP: a.nrgp, RGP: a.rgp, Scrap: a.scrap }))
-  const actions = [
-    can('approvals') && { label: `Review approvals (${s.pendingApprovals})`, icon: CheckSquare, to: '/approvals' },
-    can('gate') && { label: 'Scan / verify pass', icon: QrCode, to: '/gate' },
-    can('gate_registers') && { label: 'Switch Gate', icon: ArrowLeftRight, to: '/registers' },
-    can('weighbridge') && { label: 'Weighbridge entry', icon: Scale, to: '/weighbridge' },
-    can('visitors') && { label: 'Visitor register', icon: Users, to: '/visitors' },
-    can('direct') && { label: 'Direct gate pass', icon: DoorOpen, to: '/direct' },
-  ].filter(Boolean)
+  // Operational View (Admin, Approver, Security, Store)
+  const s = dash.data.stats || {}
+  const chartData = (dash.data.activity || []).map((a) => ({
+    day: new Date(a.day).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit' }),
+    Inward: a.inward,
+    NRGP: a.nrgp,
+    RGP: a.rgp,
+    Scrap: a.scrap,
+  }))
 
   return (
     <>
-      <PageHeader crumbs={['Dashboard']} title={`${greeting()}, ${first} 👋`} subtitle="Plant-wide gate activity." />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Gate Passes Today" value={s.passesToday} icon={FileOutput} />
-        <Stat label="Pending Approvals" value={s.pendingApprovals} tone="text-amber-600" icon={CheckSquare} sub={`${s.pendingPasses} passes · ${s.pendingVisitors} visitors · ${s.pendingWeighments} weighments`} />
-        <Stat label="Visitors Today" value={s.visitorsToday} icon={Users} sub={`${s.visitorsInside} currently inside`} />
-        <Stat label="Approved, Awaiting Gate" value={s.awaitingGate} icon={Truck} sub={s.rgpOverdue ? `${s.rgpOverdue} RGP overdue for return` : 'No overdue RGP returns'} />
+      <PageHeader
+        crumbs={['Dashboard']}
+        title={`${greeting()}, ${first} 👋`}
+        subtitle={roleSubtitle}
+        actions={
+          <div className="flex items-center gap-2">
+            {can('gate') && (
+              <Button icon={QrCode} tone="secondary" to="/gate" size="sm">
+                Scan Pass
+              </Button>
+            )}
+            {can('NRGP') && (
+              <Button icon={Plus} to="/passes/NRGP/new" size="sm">
+                New Pass
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      {/* 4 Professional Operational Stat Cards */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {/* Stat 1: Gate Passes Today */}
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Passes Today</span>
+            <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600">
+              <FileOutput size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">{s.passesToday ?? 0}</div>
+          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
+            <span>Plant-wide registered</span>
+            <span className="font-medium text-blue-600">Active</span>
+          </div>
+        </div>
+
+        {/* Stat 2: Pending Approvals */}
+        <div 
+          onClick={() => can('approvals') && navigate('/approvals')}
+          className={`rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between transition ${
+            can('approvals') ? 'cursor-pointer hover:border-amber-300 hover:bg-amber-50/20' : ''
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">Approvals Due</span>
+            <div className="p-1.5 rounded-lg bg-amber-50 text-amber-600">
+              <CheckSquare size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl sm:text-3xl font-bold text-amber-600">{s.pendingApprovals ?? 0}</div>
+          <div className="mt-1 text-[11px] text-slate-400 truncate">
+            {s.pendingPasses || 0} passes · {s.pendingVisitors || 0} visitors · {s.pendingWeighments || 0} scale
+          </div>
+        </div>
+
+        {/* Stat 3: Visitors Today */}
+        <div 
+          onClick={() => can('visitors') && navigate('/visitors')}
+          className={`rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between transition ${
+            can('visitors') ? 'cursor-pointer hover:border-teal-300 hover:bg-teal-50/20' : ''
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-teal-700">Visitors</span>
+            <div className="p-1.5 rounded-lg bg-teal-50 text-teal-600">
+              <Users size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">{s.visitorsToday ?? 0}</div>
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+            <span className="h-2 w-2 rounded-full bg-teal-500 animate-pulse" />
+            <span className="font-semibold text-teal-800">{s.visitorsInside ?? 0}</span> inside facility
+          </div>
+        </div>
+
+        {/* Stat 4: Awaiting Gate Movement */}
+        <div 
+          onClick={() => can('gate') && navigate('/gate')}
+          className={`rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between transition ${
+            can('gate') ? 'cursor-pointer hover:border-brand-300 hover:bg-brand-50/20' : ''
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-brand-700">Awaiting Gate</span>
+            <div className="p-1.5 rounded-lg bg-brand-50 text-brand-600">
+              <Truck size={16} />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl sm:text-3xl font-bold text-brand-700">{s.awaitingGate ?? 0}</div>
+          <div className="mt-1 text-[11px] truncate">
+            {s.rgpOverdue > 0 ? (
+              <span className="font-semibold text-rose-600 flex items-center gap-1">
+                <AlertCircle size={12} /> {s.rgpOverdue} RGP overdue
+              </span>
+            ) : (
+              <span className="text-slate-400">All RGPs on schedule</span>
+            )}
+          </div>
+        </div>
       </div>
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <Card title="Gate Pass Activity — last 7 days" className="lg:col-span-2">
-          <div className="h-64">
-            <ResponsiveContainer>
-              <BarChart data={chart}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} width={28} />
-                <Tooltip cursor={{ fill: '#f1f5f9' }} />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+
+      {/* Main Grid: Activity Chart & Role-Specific Quick Actions */}
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        {/* Left: 7-Day Velocity Chart (8 cols) */}
+        <Card title="Gate Pass Movement Velocity (Last 7 Days)" className="lg:col-span-8 min-w-0">
+          <div className="h-64 sm:h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis 
+                  dataKey="day" 
+                  tick={{ fontSize: 11, fill: '#64748b' }} 
+                  axisLine={false} 
+                  tickLine={false} 
+                />
+                <YAxis 
+                  allowDecimals={false} 
+                  tick={{ fontSize: 11, fill: '#64748b' }} 
+                  axisLine={false} 
+                  tickLine={false} 
+                  width={30} 
+                />
+                <Tooltip 
+                  cursor={{ fill: '#f8fafc' }}
+                  contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.05)' }}
+                />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: 12, paddingTop: 10 }} />
                 <Bar dataKey="Inward" fill="#10b981" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="NRGP" stackId="outward" fill="#4b45e0" />
                 <Bar dataKey="RGP" stackId="outward" fill="#6366f1" />
-                <Bar dataKey="Scrap" stackId="outward" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Scrap" stackId="outward" fill="#a855f7" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </Card>
-        <div className="space-y-6">
+
+        {/* Right: Quick Action Hub (4 cols) */}
+        <div className="space-y-4 lg:col-span-4 min-w-0">
           {s.rgpOverdue > 0 && (
-            <div className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-              <AlarmClock size={20} /> {s.rgpOverdue} returnable item(s) are past their expected return date.
+            <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-900 shadow-2xs">
+              <AlarmClock size={18} className="shrink-0 text-amber-600 mt-0.5" />
+              <div>
+                <span className="font-bold">{s.rgpOverdue} RGP consignment(s) overdue</span>
+                <p className="mt-0.5 text-[11px] text-amber-800">Return dates have elapsed without confirmed inward security clearance.</p>
+              </div>
             </div>
           )}
-          <Card title="Quick Actions">
-            <div className="grid gap-2">
-              {actions.map(({ label, icon: Icon, to }) => (
-                <Button key={to} tone="secondary" icon={Icon} className="justify-start" onClick={() => navigate(to)}>{label}</Button>
+
+          <Card title="Quick Operations">
+            <div className="grid grid-cols-1 gap-2">
+              {primaryQuickActions.map(({ title, desc, count, countLabel, icon: Icon, to, tone }) => (
+                <button
+                  key={to}
+                  onClick={() => navigate(to)}
+                  className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 transition text-left group"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className={`p-2 rounded-lg ${tone}`}>
+                      <Icon size={16} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-800 group-hover:text-brand-700 truncate">
+                        {title}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">{desc}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                    {count !== undefined && count > 0 && (
+                      <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
+                        {count} {countLabel || ''}
+                      </span>
+                    )}
+                    <ChevronRight size={14} className="text-slate-400 group-hover:text-slate-600" />
+                  </div>
+                </button>
               ))}
             </div>
           </Card>
         </div>
       </div>
-      <Card title="Latest Gate Passes" className="mt-6" pad={false}>
-        {recent.data ? <RecentList rows={recent.data.data} empty="No gate passes yet" onSelect={setSelectedPassId} /> : <Loading />}
+
+      {/* Latest Gate Passes Table */}
+      <Card 
+        title="Recent Gate Passes & Dispatches" 
+        className="mt-6 min-w-0" 
+        pad={false}
+        actions={
+          <button 
+            onClick={() => navigate('/passes/NRGP')} 
+            className="text-xs font-semibold text-brand-600 hover:underline flex items-center gap-1"
+          >
+            All passes <ChevronRight size={13} />
+          </button>
+        }
+      >
+        {recent.data ? (
+          <RecentPassList
+            rows={recent.data.data}
+            empty="No gate passes registered yet"
+            onSelect={setSelectedPassId}
+          />
+        ) : (
+          <Loading />
+        )}
       </Card>
+
       <PassDetailModal
         passId={selectedPassId}
         open={!!selectedPassId}
