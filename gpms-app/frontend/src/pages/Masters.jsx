@@ -403,104 +403,282 @@ export default function Masters() {
         </div>
       </Card>
 
-      {/* Main Table view */}
+      {/* Main Table view / Mobile Cards */}
       <Card pad={false} className="border border-slate-200/80 overflow-hidden shadow-2xs">
         {list.error ? (
           <ErrorState error={list.error} onRetry={list.reload} />
         ) : !list.data ? (
           <Loading />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                  {cfg.columns.map((c) => (
-                    <th key={c} className="px-4 py-3.5 whitespace-nowrap">
-                      {COLUMN_LABELS[c] || c}
-                    </th>
-                  ))}
-                  <th className="px-4 py-3.5 whitespace-nowrap">Status</th>
-                  <th className="px-4 py-3.5 whitespace-nowrap text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
-                {paginatedRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={cfg.columns.length + 2} className="px-5 py-12 text-center text-sm text-slate-400">
-                      No {cfg.label.toLowerCase()} records found matching your filters.
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedRows.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50/60 transition-colors">
-                      {cfg.columns.map((c) => (
-                        <td key={c} className="px-4 py-3.5 align-middle">
-                          {c === 'code' ? (
-                            <span className="font-semibold text-brand-700 whitespace-nowrap">{r.code}</span>
-                          ) : c === 'validTo' ? (
-                            <span className={`whitespace-nowrap ${r.validTo < today ? 'font-semibold text-rose-600' : 'text-slate-700'}`}>
-                              {r.validTo || '—'}
-                              {r.validTo && r.validTo < today && (
-                                <span className="ml-1.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 border border-rose-200">
-                                  Expired
-                                </span>
-                              )}
+          <>
+            {/* Mobile Card-Based List View (< sm) */}
+            <div className="block sm:hidden divide-y divide-slate-100">
+              {paginatedRows.length === 0 ? (
+                <div className="px-5 py-12 text-center text-sm text-slate-400">
+                  No {cfg.label.toLowerCase()} records found matching your filters.
+                </div>
+              ) : (
+                paginatedRows.map((r, idx) => (
+                  <div
+                    key={r.id}
+                    className={`p-4 transition flex flex-col gap-2.5 ${
+                      idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'
+                    }`}
+                  >
+                    {/* Top Row: Code + Name/Description + Status Badge */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-sm text-brand-700 tracking-tight">
+                            {r.code}
+                          </span>
+                          {(r.category || r.vendorType || r.serviceType) && (
+                            <Badge tone="neutral">
+                              {r.category || r.vendorType || r.serviceType}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="font-semibold text-slate-900 text-xs mt-1 truncate">
+                          {r.description || r.name || '—'}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        <Badge tone={r.isActive ? 'Active' : 'Inactive'}>
+                          {r.isActive ? 'Active' : 'Inactive'}
+                        </Badge>
+                      </div>
+                    </div>
+
+                    {/* Middle Details Grid - Tailored dynamically for the active tab */}
+                    <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50/80 rounded-xl p-2.5 border border-slate-100">
+                      {kind === 'materials' && (
+                        <>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">HSN/SAC</span>
+                            <span className="font-mono text-slate-700 text-xs block">{r.hsnCode || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">UOM</span>
+                            <span className="font-semibold text-slate-800 text-xs block">{r.uom || '—'}</span>
+                          </div>
+                          <div className="col-span-2 pt-1 border-t border-slate-200/50 flex items-center justify-between">
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">Default Rate:</span>
+                            <span className="font-bold text-slate-900 text-xs">
+                              {r.defaultRate !== null && r.defaultRate !== undefined ? `₹${Number(r.defaultRate).toLocaleString('en-IN')}` : '—'}
                             </span>
-                          ) : c === 'gstin' && kind === 'vendors' ? (
-                            <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                              <span className="font-mono text-slate-700">{r.gstin || '—'}</span>
+                          </div>
+                        </>
+                      )}
+
+                      {kind === 'vendors' && (
+                        <>
+                          <div className="col-span-2">
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">GSTIN</span>
+                            <div className="inline-flex items-center gap-1.5 flex-wrap mt-0.5">
+                              <span className="font-mono text-slate-700 text-xs">{r.gstin || '—'}</span>
                               {r.gstinList && r.gstinList.length > 0 && (
-                                <span className="inline-flex items-center rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 border border-blue-200">
+                                <span className="inline-flex items-center rounded bg-blue-50 px-1.5 py-0.2 text-[10px] font-semibold text-blue-700 border border-blue-200">
                                   +{r.gstinList.length} GST
                                 </span>
                               )}
                             </div>
-                          ) : c === 'defaultRate' ? (
-                            <span className="font-medium text-slate-800 whitespace-nowrap">
-                              {r.defaultRate !== null && r.defaultRate !== undefined ? `₹${Number(r.defaultRate).toLocaleString('en-IN')}` : '—'}
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Contact Person</span>
+                            <span className="font-medium text-slate-700 text-xs block truncate">{r.contactPerson || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Phone</span>
+                            <span className="font-mono text-slate-700 text-xs block truncate">{r.phone || '—'}</span>
+                          </div>
+                        </>
+                      )}
+
+                      {kind === 'contractors' && (
+                        <>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Firm Name</span>
+                            <span className="font-medium text-slate-700 text-xs block truncate">{r.firmName || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Contact Person</span>
+                            <span className="font-medium text-slate-700 text-xs block truncate">{r.contactPerson || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">ID Proof / License</span>
+                            <span className="font-mono text-slate-700 text-xs block truncate">{r.idProof || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Valid Till</span>
+                            <span className={`text-xs block ${r.validTo < today ? 'font-semibold text-rose-600' : 'font-medium text-slate-800'}`}>
+                              {r.validTo || '—'} {r.validTo && r.validTo < today && '(Expired)'}
                             </span>
-                          ) : c === 'category' || c === 'vendorType' || c === 'serviceType' ? (
-                            <Badge tone="neutral">{r[c] || '—'}</Badge>
-                          ) : (
-                            <span className="text-slate-700 max-w-[200px] truncate block" title={r[c]}>
-                              {r[c] || '—'}
+                          </div>
+                        </>
+                      )}
+
+                      {kind === 'sub-contractors' && (
+                        <>
+                          <div className="col-span-2">
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Parent Contractor</span>
+                            <span className="font-semibold text-slate-800 text-xs block truncate">{r.parentContractorName || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Contact</span>
+                            <span className="font-mono text-slate-700 text-xs block truncate">{r.phone || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Valid Till</span>
+                            <span className={`text-xs block ${r.validTo < today ? 'font-semibold text-rose-600' : 'font-medium text-slate-800'}`}>
+                              {r.validTo || '—'} {r.validTo && r.validTo < today && '(Expired)'}
                             </span>
-                          )}
-                        </td>
-                      ))}
-                      <td className="px-4 py-3.5 align-middle whitespace-nowrap">
-                        <Badge tone={r.isActive ? 'Active' : 'Inactive'}>
-                          {r.isActive ? 'Active' : 'Inactive'}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => { setErrors({}); setEdit({ ...r, gstinList: r.gstinList || [] }) }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 hover:border-slate-300 transition"
-                          >
-                            <Pencil size={13} /> Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggle(r)}
-                            className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                              r.isActive
-                                ? 'border border-rose-200 bg-white text-rose-600 hover:bg-rose-50'
-                                : 'border border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50'
-                            }`}
-                          >
-                            {r.isActive ? 'Deactivate' : 'Activate'}
-                          </button>
-                        </div>
+                          </div>
+                        </>
+                      )}
+
+                      {kind === 'service-vendors' && (
+                        <>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Service Type</span>
+                            <span className="font-semibold text-slate-800 text-xs block">{r.serviceType || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Contact</span>
+                            <span className="font-mono text-slate-700 text-xs block truncate">{r.phone || '—'}</span>
+                          </div>
+                          <div className="col-span-2 pt-1 border-t border-slate-200/50 flex items-center justify-between">
+                            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">Contract Valid Till:</span>
+                            <span className={`text-xs ${r.validTo < today ? 'font-semibold text-rose-600' : 'font-medium text-slate-800'}`}>
+                              {r.validTo || '—'} {r.validTo && r.validTo < today && '(Expired)'}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Bottom Row: Actions */}
+                    <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100/80">
+                      <button
+                        type="button"
+                        onClick={() => { setErrors({}); setEdit({ ...r, gstinList: r.gstinList || [] }) }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition"
+                      >
+                        <Pencil size={12} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggle(r)}
+                        className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-semibold transition shadow-2xs ${
+                          r.isActive
+                            ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                            : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        }`}
+                      >
+                        {r.isActive ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Table view (>= sm) */}
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    {cfg.columns.map((c) => (
+                      <th key={c} className="px-4 py-3.5 whitespace-nowrap">
+                        {COLUMN_LABELS[c] || c}
+                      </th>
+                    ))}
+                    <th className="px-4 py-3.5 whitespace-nowrap">Status</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {paginatedRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={cfg.columns.length + 2} className="px-5 py-12 text-center text-sm text-slate-400">
+                        No {cfg.label.toLowerCase()} records found matching your filters.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : (
+                    paginatedRows.map((r, idx) => (
+                      <tr
+                        key={r.id}
+                        className={`transition-colors ${idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'} hover:bg-brand-50/40`}
+                      >
+                        {cfg.columns.map((c) => (
+                          <td key={c} className="px-4 py-3.5 align-middle">
+                            {c === 'code' ? (
+                              <span className="font-semibold text-brand-700 whitespace-nowrap">{r.code}</span>
+                            ) : c === 'validTo' ? (
+                              <span className={`whitespace-nowrap ${r.validTo < today ? 'font-semibold text-rose-600' : 'text-slate-700'}`}>
+                                {r.validTo || '—'}
+                                {r.validTo && r.validTo < today && (
+                                  <span className="ml-1.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 border border-rose-200">
+                                    Expired
+                                  </span>
+                                )}
+                              </span>
+                            ) : c === 'gstin' && kind === 'vendors' ? (
+                              <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                                <span className="font-mono text-slate-700">{r.gstin || '—'}</span>
+                                {r.gstinList && r.gstinList.length > 0 && (
+                                  <span className="inline-flex items-center rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 border border-blue-200">
+                                    +{r.gstinList.length} GST
+                                  </span>
+                                )}
+                              </div>
+                            ) : c === 'defaultRate' ? (
+                              <span className="font-medium text-slate-800 whitespace-nowrap">
+                                {r.defaultRate !== null && r.defaultRate !== undefined ? `₹${Number(r.defaultRate).toLocaleString('en-IN')}` : '—'}
+                              </span>
+                            ) : c === 'category' || c === 'vendorType' || c === 'serviceType' ? (
+                              <Badge tone="neutral">{r[c] || '—'}</Badge>
+                            ) : (
+                              <span className="text-slate-700 max-w-[200px] truncate block" title={r[c]}>
+                                {r[c] || '—'}
+                              </span>
+                            )}
+                          </td>
+                        ))}
+                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                          <Badge tone={r.isActive ? 'Active' : 'Inactive'}>
+                            {r.isActive ? 'Active' : 'Inactive'}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => { setErrors({}); setEdit({ ...r, gstinList: r.gstinList || [] }) }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 hover:border-slate-300 transition"
+                            >
+                              <Pencil size={13} /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggle(r)}
+                              className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                                r.isActive
+                                  ? 'border border-rose-200 bg-white text-rose-600 hover:bg-rose-50'
+                                  : 'border border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50'
+                              }`}
+                            >
+                              {r.isActive ? 'Deactivate' : 'Activate'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 

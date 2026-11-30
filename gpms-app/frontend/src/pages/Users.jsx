@@ -226,104 +226,210 @@ export default function Users() {
         </div>
       </Card>
 
-      {/* Users Table */}
+      {/* Users Table / Mobile Cards */}
       <Card pad={false} className="border border-slate-200 overflow-hidden shadow-xs">
         {!list.data ? (
           <Loading />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                  <th className="px-5 py-3.5">Name</th>
-                  <th className="px-5 py-3.5">Role</th>
-                  <th className="px-5 py-3.5">Department</th>
-                  <th className="px-5 py-3.5 whitespace-nowrap">Last Sign-in</th>
-                  <th className="px-5 py-3.5">Status</th>
-                  <th className="px-5 py-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
-                {paginatedUsers.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-400">
-                      No user accounts found matching the selected filters.
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedUsers.map((u) => (
-                    <tr key={u.id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="px-5 py-3.5">
-                        <div className="font-semibold text-slate-800">{u.name}</div>
-                        <div className="text-[11px] text-slate-500 font-mono">{u.email}</div>
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap">
-                        <span className="inline-flex items-center rounded-md bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 border border-blue-200 uppercase tracking-wide">
-                          {ROLE_LABELS[u.role] || u.role}
-                        </span>
-                        {u.vendorName && (
-                          <div className="mt-1 text-[10px] text-slate-400 truncate max-w-[180px]">
-                            {u.vendorName}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap font-medium text-slate-600">
-                        {u.department || '—'}
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap text-slate-500 font-medium">
-                        {u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'Never'}
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap">
+          <>
+            {/* Mobile Card-Based List View (< sm) */}
+            <div className="block sm:hidden divide-y divide-slate-100">
+              {paginatedUsers.length === 0 ? (
+                <div className="px-5 py-12 text-center text-sm text-slate-400">
+                  No user accounts found matching the selected filters.
+                </div>
+              ) : (
+                paginatedUsers.map((u, idx) => (
+                  <div
+                    key={u.id}
+                    className={`p-4 transition flex flex-col gap-2.5 ${
+                      idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'
+                    }`}
+                  >
+                    {/* Top Row: User Name & Email + Status Badge */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-sm text-slate-900 truncate">{u.name}</div>
+                        <div className="text-[11px] text-slate-500 font-mono truncate">{u.email}</div>
+                      </div>
+                      <div className="shrink-0">
                         {!u.isActive && u.selfRegistered ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 border border-amber-200">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 border border-amber-200">
                             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                             Awaiting Activation
                           </span>
                         ) : u.isActive ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                             Active
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 border border-slate-200">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600 border border-slate-200">
                             <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
                             Inactive
                           </span>
                         )}
-                      </td>
-                      <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setErrors({})
-                              setEdit(u)
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
-                          >
-                            <Pencil size={13} />
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            disabled={u.id === me.id}
-                            onClick={() => toggle(u)}
-                            className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
-                              u.isActive
-                                ? 'text-rose-600 hover:bg-rose-50'
-                                : 'text-emerald-700 hover:bg-emerald-50 font-semibold'
-                            }`}
-                          >
-                            {u.isActive ? 'Deactivate' : 'Activate'}
-                          </button>
-                        </div>
+                      </div>
+                    </div>
+
+                    {/* Middle Details Grid: Role, Dept, Last Login */}
+                    <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50/80 rounded-xl p-2.5 border border-slate-100">
+                      <div>
+                        <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Role</span>
+                        <span className="inline-flex items-center rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 border border-blue-200 uppercase mt-0.5">
+                          {ROLE_LABELS[u.role] || u.role}
+                        </span>
+                        {u.vendorName && (
+                          <div className="mt-0.5 text-[10px] text-slate-500 truncate" title={u.vendorName}>
+                            {u.vendorName}
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">Department</span>
+                        <span className="font-semibold text-slate-700 text-xs block truncate mt-0.5">
+                          {u.department || '—'}
+                        </span>
+                      </div>
+
+                      <div className="col-span-2 pt-1 border-t border-slate-200/50 flex items-center justify-between text-[11px] text-slate-500">
+                        <span>Last Sign-in:</span>
+                        <span className="font-medium text-slate-700">
+                          {u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'Never'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Bottom Row: Actions */}
+                    <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100/80">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setErrors({})
+                          setEdit(u)
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs"
+                      >
+                        <Pencil size={12} />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={u.id === me.id}
+                        onClick={() => toggle(u)}
+                        className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-semibold transition shadow-2xs disabled:opacity-40 ${
+                          u.isActive
+                            ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                            : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        }`}
+                      >
+                        {u.isActive ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Table View (>= sm) */}
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    <th className="px-5 py-3.5">Name</th>
+                    <th className="px-5 py-3.5">Role</th>
+                    <th className="px-5 py-3.5">Department</th>
+                    <th className="px-5 py-3.5 whitespace-nowrap">Last Sign-in</th>
+                    <th className="px-5 py-3.5">Status</th>
+                    <th className="px-5 py-3.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {paginatedUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-400">
+                        No user accounts found matching the selected filters.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : (
+                    paginatedUsers.map((u, idx) => (
+                      <tr
+                        key={u.id}
+                        className={`transition-colors ${idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'} hover:bg-brand-50/40`}
+                      >
+                        <td className="px-5 py-3.5">
+                          <div className="font-semibold text-slate-800">{u.name}</div>
+                          <div className="text-[11px] text-slate-500 font-mono">{u.email}</div>
+                        </td>
+                        <td className="px-5 py-3.5 whitespace-nowrap">
+                          <span className="inline-flex items-center rounded-md bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 border border-blue-200 uppercase tracking-wide">
+                            {ROLE_LABELS[u.role] || u.role}
+                          </span>
+                          {u.vendorName && (
+                            <div className="mt-1 text-[10px] text-slate-400 truncate max-w-[180px]">
+                              {u.vendorName}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-5 py-3.5 whitespace-nowrap font-medium text-slate-600">
+                          {u.department || '—'}
+                        </td>
+                        <td className="px-5 py-3.5 whitespace-nowrap text-slate-500 font-medium">
+                          {u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'Never'}
+                        </td>
+                        <td className="px-5 py-3.5 whitespace-nowrap">
+                          {!u.isActive && u.selfRegistered ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 border border-amber-200">
+                              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                              Awaiting Activation
+                            </span>
+                          ) : u.isActive ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                              Active
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 border border-slate-200">
+                              <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                              Inactive
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setErrors({})
+                                setEdit(u)
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                            >
+                              <Pencil size={13} />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={u.id === me.id}
+                              onClick={() => toggle(u)}
+                              className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
+                                u.isActive
+                                  ? 'text-rose-600 hover:bg-rose-50'
+                                  : 'text-emerald-700 hover:bg-emerald-50 font-semibold'
+                              }`}
+                            >
+                              {u.isActive ? 'Deactivate' : 'Activate'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 

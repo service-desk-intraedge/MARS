@@ -10,6 +10,10 @@ export default function Roles() {
   const [saving, setSaving] = useState(null)
   const [q, setQ] = useState('')
   const [groupFilter, setGroupFilter] = useState('ALL')
+  const [activeMobileRole, setActiveMobileRole] = useState('')
+
+  // Default active mobile role once data loads
+  const selectedRole = activeMobileRole || (data?.roles?.[0]?.code || 'requester')
 
   // Extract unique screen groups
   const groups = useMemo(() => {
@@ -164,9 +168,115 @@ export default function Roles() {
         </div>
       </Card>
 
-      {/* Permission Matrix Table */}
+      {/* Permission Matrix Table & Mobile Card View */}
       <Card pad={false} className="border border-slate-200 overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
+        {/* Mobile View (< sm): Selectable Role Tabs & Clean Screen Permission List */}
+        <div className="block sm:hidden">
+          {/* Mobile Role Switcher Tabs */}
+          <div className="border-b border-slate-200 bg-slate-50/80 p-3">
+            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
+              Viewing Role:
+            </div>
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              {data.roles.map((r) => {
+                const isActive = r.code === selectedRole
+                return (
+                  <button
+                    key={r.code}
+                    type="button"
+                    onClick={() => setActiveMobileRole(r.code)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                      isActive
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {r.name}
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Role Summary & Batch Toggle */}
+            {(() => {
+              const activeRoleObj = data.roles.find((r) => r.code === selectedRole) || data.roles[0]
+              const current = data.permissions[selectedRole] || []
+              const visibleCodes = filteredScreens.map((s) => s.code)
+              const allChecked = visibleCodes.length > 0 && visibleCodes.every((c) => current.includes(c))
+              const isSuperAdmin = selectedRole === 'admin'
+
+              return (
+                <div className="mt-2.5 pt-2 border-t border-slate-200/60 flex items-center justify-between text-xs">
+                  <div className="text-slate-600 font-medium">
+                    <span className="font-bold text-slate-900">{activeRoleObj?.name}</span> ({activeRoleObj?.userCount} users)
+                  </div>
+                  {!isSuperAdmin && visibleCodes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleAllForRole(selectedRole)}
+                      className="text-xs font-semibold text-blue-600 hover:text-blue-800"
+                    >
+                      {allChecked ? 'Deselect All' : 'Select All'}
+                    </button>
+                  )}
+                </div>
+              )
+            })()}
+          </div>
+
+          {/* Screen Check Items */}
+          <div className="divide-y divide-slate-100">
+            {filteredScreens.length === 0 ? (
+              <div className="px-5 py-10 text-center text-xs text-slate-400">
+                No screens found matching the selected module or filter.
+              </div>
+            ) : (
+              filteredScreens.map((s, idx) => {
+                const isGranted = (data.permissions[selectedRole] || []).includes(s.code)
+                const locked = selectedRole === 'admin' && ['users', 'roles'].includes(s.code)
+                const isSuperAdmin = selectedRole === 'admin'
+
+                return (
+                  <label
+                    key={s.code}
+                    className={`p-3.5 flex items-center justify-between gap-3 cursor-pointer transition-colors active:bg-slate-100 ${
+                      idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      {s.group && (
+                        <span className="mb-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase text-slate-600 border border-slate-200/60">
+                          {s.group}
+                        </span>
+                      )}
+                      <div className="font-semibold text-slate-800 text-xs truncate">{s.name}</div>
+                      <div className="text-[10px] text-slate-400 font-mono">{s.code}</div>
+                    </div>
+
+                    <div className="shrink-0 flex items-center">
+                      <input
+                        type="checkbox"
+                        disabled={locked || saving !== null}
+                        checked={isGranted}
+                        onChange={() => toggle(selectedRole, s.code)}
+                        className={`h-5 w-5 rounded transition-all ${
+                          locked
+                            ? 'accent-slate-400 cursor-not-allowed opacity-60'
+                            : isSuperAdmin
+                            ? 'accent-indigo-600'
+                            : 'accent-blue-600'
+                        }`}
+                      />
+                    </div>
+                  </label>
+                )
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Desktop View (>= sm): Full Multi-Role Matrix Table */}
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-xs text-left min-w-max">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
@@ -210,7 +320,10 @@ export default function Roles() {
                 filteredScreens.map((s, i) => {
                   const isNewGroup = i === 0 || filteredScreens[i - 1].group !== s.group
                   return (
-                    <tr key={s.code} className="hover:bg-slate-50/70 transition-colors">
+                    <tr
+                      key={s.code}
+                      className={`transition-colors ${i % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'} hover:bg-brand-50/40`}
+                    >
                       <td className="px-6 py-3.5">
                         {isNewGroup && (
                           <div className="mb-1 inline-block rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase text-slate-600">
