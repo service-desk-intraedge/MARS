@@ -364,7 +364,7 @@ export default function Dashboard() {
         <Card title="Gate Pass Movement Velocity (Last 7 Days)" className="lg:col-span-8 min-w-0">
           <div className="h-64 sm:h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+              <BarChart data={chartData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                 <XAxis 
                   dataKey="day" 
@@ -377,7 +377,7 @@ export default function Dashboard() {
                   tick={{ fontSize: 11, fill: '#64748b' }} 
                   axisLine={false} 
                   tickLine={false} 
-                  width={30} 
+                  width={35} 
                 />
                 <Tooltip 
                   cursor={{ fill: '#f8fafc' }}

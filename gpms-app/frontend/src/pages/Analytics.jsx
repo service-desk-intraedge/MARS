@@ -683,10 +683,10 @@ function StandardAnalyticsView({ data, error, reload, range, setRange }) {
         <Card title="Pass Volume by Movement Type" className="lg:col-span-2">
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={byType} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+              <BarChart data={byType} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                 <XAxis dataKey="name" {...axis} />
-                <YAxis allowDecimals={false} width={28} {...axis} />
+                <YAxis allowDecimals={false} width={35} {...axis} />
                 <Tooltip cursor={{ fill: '#f8fafc' }} />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
                 <Bar key="Approved" dataKey="Approved" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
@@ -727,10 +727,10 @@ function StandardAnalyticsView({ data, error, reload, range, setRange }) {
         <Card title="Daily Movement & Pass Velocity" className="lg:col-span-2">
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={data.daily.map((d) => ({ day: d.day.slice(5), Passes: d.count }))} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+              <LineChart data={data.daily.map((d) => ({ day: d.day.slice(5), Passes: d.count }))} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                 <XAxis dataKey="day" {...axis} />
-                <YAxis allowDecimals={false} width={28} {...axis} />
+                <YAxis allowDecimals={false} width={35} {...axis} />
                 <Tooltip />
                 <Line type="monotone" dataKey="Passes" stroke="#2563eb" strokeWidth={2.5} dot={{ r: 3, fill: '#2563eb' }} activeDot={{ r: 5 }} />
               </LineChart>
