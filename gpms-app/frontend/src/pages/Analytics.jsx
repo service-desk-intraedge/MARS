@@ -594,35 +594,35 @@ function StandardAnalyticsView({ data, error, reload, range, setRange }) {
   return (
     <>
       {/* Top Filter & Date Range Bar */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Analysis Period</span>
-          <span className="text-xs text-slate-400">· Filter operations, logistics and financial figures</span>
+      <div className="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4 rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-700">Analysis Period</span>
+          <span className="hidden sm:inline text-xs text-slate-400">· Filter operations, logistics and financial figures</span>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-slate-500">From</span>
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full md:w-auto">
+          <div className="flex-1 sm:flex-initial flex items-center gap-1.5 min-w-[130px]">
+            <span className="text-xs font-medium text-slate-500 shrink-0">From</span>
             <input
               type="date"
               value={range.from}
               max={range.to}
               onChange={(e) => setRange({ ...range, from: e.target.value })}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+              className="w-full sm:w-auto min-w-0 rounded-lg border border-slate-200 bg-white px-2 sm:px-3 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
             />
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-slate-500">To</span>
+          <div className="flex-1 sm:flex-initial flex items-center gap-1.5 min-w-[130px]">
+            <span className="text-xs font-medium text-slate-500 shrink-0">To</span>
             <input
               type="date"
               value={range.to}
               min={range.from}
               onChange={(e) => setRange({ ...range, to: e.target.value })}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+              className="w-full sm:w-auto min-w-0 rounded-lg border border-slate-200 bg-white px-2 sm:px-3 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
             />
           </div>
           <button
             onClick={() => reload()}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 transition-colors"
+            className="w-full sm:w-auto shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 active:scale-[0.98] transition"
           >
             Refresh
           </button>

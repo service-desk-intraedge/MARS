@@ -13,6 +13,8 @@ const date = z.iso.date().optional().nullable()
  * Each master maps API field names ↔ table columns. `select` may join for display fields.
  * Field lists follow "Master Data and Tech Stack for MARS.docx".
  */
+const phoneSchema = z.string().trim().regex(/^\d{10}$/, 'Enter a 10-digit mobile number').optional().nullable().or(z.literal('').transform(() => null))
+
 const MASTERS = {
   materials: {
     table: 'materials',
@@ -28,7 +30,7 @@ const MASTERS = {
       gstin: z.string().trim().toUpperCase().regex(GSTIN_RE, 'Invalid GSTIN format').optional().nullable().or(z.literal('').transform(() => null)),
       address: optText(300),
       contactPerson: optText(100),
-      phone: optText(30),
+      phone: phoneSchema,
       email: z.email().optional().nullable().or(z.literal('').transform(() => null)),
       vendorType: z.enum(['Supplier', 'Transporter', 'Logistics']),
       gstinList: z.array(z.object({
@@ -36,7 +38,7 @@ const MASTERS = {
         state: optText(50),
         address: optText(300),
         contactPerson: optText(100),
-        phone: optText(30),
+        phone: phoneSchema,
       })).optional().default([]),
     }),
     columns: { code: 'code', name: 'name', gstin: 'gstin', address: 'address', contactPerson: 'contact_person', phone: 'phone', email: 'email', vendorType: 'vendor_type', gstinList: 'gstin_list' },
@@ -44,20 +46,20 @@ const MASTERS = {
   },
   contractors: {
     table: 'contractors',
-    schema: z.object({ code, name, firmName: optText(150), contactPerson: optText(100), phone: optText(30), idProof: optText(100), validFrom: date, validTo: z.iso.date({ message: 'Valid till date is required' }) }),
+    schema: z.object({ code, name, firmName: optText(150), contactPerson: optText(100), phone: phoneSchema, idProof: optText(100), validFrom: date, validTo: z.iso.date({ message: 'Valid till date is required' }) }),
     columns: { code: 'code', name: 'name', firmName: 'firm_name', contactPerson: 'contact_person', phone: 'phone', idProof: 'id_proof', validFrom: 'valid_from', validTo: 'valid_to' },
     order: 'name',
   },
   'sub-contractors': {
     table: 'sub_contractors',
-    schema: z.object({ code, name, parentContractorId: z.coerce.number().int().positive({ message: 'Parent contractor is required' }), phone: optText(30), validFrom: date, validTo: z.iso.date({ message: 'Valid till date is required' }) }),
+    schema: z.object({ code, name, parentContractorId: z.coerce.number().int().positive({ message: 'Parent contractor is required' }), phone: phoneSchema, validFrom: date, validTo: z.iso.date({ message: 'Valid till date is required' }) }),
     columns: { code: 'code', name: 'name', parentContractorId: 'parent_contractor_id', phone: 'phone', validFrom: 'valid_from', validTo: 'valid_to' },
     extraSelect: ', (SELECT name FROM contractors c WHERE c.id = t.parent_contractor_id) AS parent_contractor_name',
     order: 'name',
   },
   'service-vendors': {
     table: 'service_vendors',
-    schema: z.object({ code, name, serviceType: optText(50), phone: optText(30), validFrom: date, validTo: z.iso.date({ message: 'Contract valid till date is required' }) }),
+    schema: z.object({ code, name, serviceType: optText(50), phone: phoneSchema, validFrom: date, validTo: z.iso.date({ message: 'Contract valid till date is required' }) }),
     columns: { code: 'code', name: 'name', serviceType: 'service_type', phone: 'phone', validFrom: 'valid_from', validTo: 'valid_to' },
     order: 'name',
   },

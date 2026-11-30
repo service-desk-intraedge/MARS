@@ -9,6 +9,8 @@ import { useAuth } from '../auth.jsx'
 import { Badge, Button, Card, Field, Input, Loading, PageHeader, Select, Table, fmtDateTime } from '../components/ui.jsx'
 import { CameraCapture, ImagePreviewModal } from '../components/CameraCapture.jsx'
 
+import { formatVehicleNumber, isValidVehicleNumber } from './PassForm.jsx'
+
 const blank = { gatePassId: '', partyName: '', material: '', vehicleNo: '', slipNo: '', invoiceNo: '', inTime: '', outTime: '', grossWeight: '', tareWeight: '', photo: '' }
 const toIso = (local) => (local ? new Date(local).toISOString() : null)
 
@@ -78,7 +80,9 @@ export default function Weighbridge() {
 
   const submit = async () => {
     const e = {}
-    if (!f.vehicleNo.trim() && !linked?.vehicleNo) e.vehicleNo = 'Vehicle number is required'
+    const veh = (f.vehicleNo.trim() || linked?.vehicleNo || '').trim()
+    if (!veh) e.vehicleNo = 'Vehicle number is required'
+    else if (!isValidVehicleNumber(veh)) e.vehicleNo = 'Invalid vehicle format. Please enter a valid registration number (e.g. TS-12-AB-3345)'
     if (!f.slipNo.trim()) e.slipNo = 'Slip number is required'
     if (!f.inTime) e.inTime = 'In-time is required'
     if (!(Number(f.grossWeight) > 0)) e.grossWeight = 'Enter gross weight'
@@ -93,7 +97,7 @@ export default function Weighbridge() {
         gatePassId: f.gatePassId ? Number(f.gatePassId) : null,
         partyName: f.partyName.trim() || linked?.partyName || null,
         material: f.material.trim() || linked?.firstItem || null,
-        vehicleNo: (f.vehicleNo.trim() || linked?.vehicleNo || '').toUpperCase(),
+        vehicleNo: formatVehicleNumber(f.vehicleNo.trim() || linked?.vehicleNo || ''),
         slipNo: f.slipNo.trim(),
         invoiceNo: f.invoiceNo || null,
         inTime: toIso(f.inTime),
@@ -203,7 +207,12 @@ export default function Weighbridge() {
               </Field>
 
               <Field label="Vehicle No." required error={errors.vehicleNo} hint={f.gatePassId ? 'Autofilled from linked pass' : 'e.g. MH-12-AB-1234'}>
-                <Input value={f.vehicleNo} onChange={(e) => set('vehicleNo', e.target.value.toUpperCase())} placeholder="Vehicle registration number" />
+                <Input
+                  value={f.vehicleNo}
+                  onChange={(e) => set('vehicleNo', e.target.value.toUpperCase())}
+                  onBlur={(e) => set('vehicleNo', formatVehicleNumber(e.target.value))}
+                  placeholder="Vehicle registration number"
+                />
               </Field>
 
               <Field label="Slip No." required error={errors.slipNo} hint="Physical scale slip number">
@@ -391,80 +400,168 @@ export default function Weighbridge() {
         {!entries.data ? (
           <Loading />
         ) : (
-          <Table
-            rows={filteredEntries}
-            empty="No weighment tickets registered yet"
-            columns={[
-              { 
-                key: 'slipNo', 
-                label: 'Slip No.', 
-                render: (w) => <span className="font-semibold text-brand-700">{w.slipNo}</span> 
-              },
-              {
-                key: 'photo',
-                label: 'Photo',
-                render: (w) =>
-                  w.photo ? (
-                    <button
-                      type="button"
-                      onClick={() => setPreviewPhoto({ src: w.photo, title: `Weighment Photo: Slip ${w.slipNo}` })}
-                      className="group relative h-8 w-8 overflow-hidden rounded-lg border border-slate-200 shadow-2xs hover:ring-2 hover:ring-brand-500 transition"
-                    >
-                      <img src={w.photo} alt={`Slip ${w.slipNo}`} className="h-full w-full object-cover" />
-                    </button>
-                  ) : (
-                    <span className="text-xs text-slate-400">—</span>
-                  ),
-              },
-              { 
-                key: 'gatePassNo', 
-                label: 'Gate Pass', 
-                render: (w) => w.gatePassNo ? (
-                  <span className="font-medium text-slate-800">{w.gatePassNo}</span>
-                ) : (
-                  <span className="text-[11px] text-slate-400 font-medium">Standalone</span>
-                )
-              },
-              { 
-                key: 'partyName', 
-                label: 'Party', 
-                render: (w) => <span className="max-w-[150px] truncate block" title={w.partyName}>{w.partyName || '—'}</span> 
-              },
-              { 
-                key: 'vehicleNo', 
-                label: 'Vehicle', 
-                render: (w) => <span className="font-semibold text-slate-900">{w.vehicleNo}</span> 
-              },
-              { 
-                key: 'inTime', 
-                label: 'In-Time', 
-                render: (w) => <span className="text-xs text-slate-600">{fmtDateTime(w.inTime)}</span> 
-              },
-              { 
-                key: 'gross', 
-                label: 'Gross (Kg)', 
-                className: 'text-right font-medium',
-                render: (w) => Number(w.gross).toLocaleString('en-IN')
-              },
-              { 
-                key: 'tare', 
-                label: 'Tare (Kg)', 
-                className: 'text-right font-medium',
-                render: (w) => Number(w.tare).toLocaleString('en-IN')
-              },
-              { 
-                key: 'net', 
-                label: 'Net Wt. (Kg)', 
-                className: 'text-right',
-                render: (w) => <span className="font-bold text-brand-700">{Number(w.net).toLocaleString('en-IN')}</span> 
-              },
-              { 
-                key: 'status', 
-                label: 'Status', 
-                render: (w) => <Badge tone={w.status}>{w.status}</Badge> 
-              },
-            ]}
-          />
+          <>
+            {/* Mobile Card-Based List View (< sm) */}
+            <div className="block sm:hidden divide-y divide-slate-100">
+              {filteredEntries.length === 0 ? (
+                <div className="px-4 py-8 text-center text-sm text-slate-400">
+                  No weighment tickets registered yet
+                </div>
+              ) : (
+                filteredEntries.map((w, idx) => (
+                  <div
+                    key={w.id}
+                    className={`p-4 active:bg-slate-100 transition flex flex-col gap-2.5 ${
+                      idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'
+                    }`}
+                  >
+                    {/* Top Row: Slip No + Photo + Status Badge */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        {w.photo && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewPhoto({ src: w.photo, title: `Weighment Photo: Slip ${w.slipNo}` })}
+                            className="group relative h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-slate-200 shadow-2xs"
+                          >
+                            <img src={w.photo} alt={`Slip ${w.slipNo}`} className="h-full w-full object-cover" />
+                          </button>
+                        )}
+                        <div>
+                          <span className="font-bold text-sm text-brand-700 tracking-tight block">
+                            {w.slipNo}
+                          </span>
+                          {w.gatePassNo ? (
+                            <span className="text-[11px] font-medium text-slate-600 block">
+                              Pass: {w.gatePassNo}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 block font-medium">
+                              Standalone
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        <Badge tone={w.status}>{w.status}</Badge>
+                      </div>
+                    </div>
+
+                    {/* Middle: Party & Vehicle */}
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-900 truncate" title={w.partyName}>
+                        {w.partyName || '—'}
+                      </span>
+                      <span className="font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded shrink-0">
+                        {w.vehicleNo}
+                      </span>
+                    </div>
+
+                    {/* Weights Metric Strip */}
+                    <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-50/80 p-2 text-center border border-slate-100 text-xs">
+                      <div>
+                        <span className="text-[10px] text-slate-400 uppercase font-medium block">Gross</span>
+                        <span className="font-semibold text-slate-700">{Number(w.gross).toLocaleString('en-IN')} kg</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 uppercase font-medium block">Tare</span>
+                        <span className="font-semibold text-slate-700">{Number(w.tare).toLocaleString('en-IN')} kg</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-brand-600 uppercase font-bold block">Net Wt.</span>
+                        <span className="font-bold text-brand-700">{Number(w.net).toLocaleString('en-IN')} kg</span>
+                      </div>
+                    </div>
+
+                    {/* Bottom: In-Time */}
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100/80">
+                      <span>In-Time:</span>
+                      <span>{fmtDateTime(w.inTime)}</span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Table View (>= sm) */}
+            <div className="hidden sm:block">
+              <Table
+                rows={filteredEntries}
+                empty="No weighment tickets registered yet"
+                columns={[
+                  { 
+                    key: 'slipNo', 
+                    label: 'Slip No.', 
+                    render: (w) => <span className="font-semibold text-brand-700">{w.slipNo}</span> 
+                  },
+                  {
+                    key: 'photo',
+                    label: 'Photo',
+                    render: (w) =>
+                      w.photo ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewPhoto({ src: w.photo, title: `Weighment Photo: Slip ${w.slipNo}` })}
+                          className="group relative h-8 w-8 overflow-hidden rounded-lg border border-slate-200 shadow-2xs hover:ring-2 hover:ring-brand-500 transition"
+                        >
+                          <img src={w.photo} alt={`Slip ${w.slipNo}`} className="h-full w-full object-cover" />
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      ),
+                  },
+                  { 
+                    key: 'gatePassNo', 
+                    label: 'Gate Pass', 
+                    render: (w) => w.gatePassNo ? (
+                      <span className="font-medium text-slate-800">{w.gatePassNo}</span>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 font-medium">Standalone</span>
+                    )
+                  },
+                  { 
+                    key: 'partyName', 
+                    label: 'Party', 
+                    render: (w) => <span className="max-w-[150px] truncate block" title={w.partyName}>{w.partyName || '—'}</span> 
+                  },
+                  { 
+                    key: 'vehicleNo', 
+                    label: 'Vehicle', 
+                    render: (w) => <span className="font-semibold text-slate-900">{w.vehicleNo}</span> 
+                  },
+                  { 
+                    key: 'inTime', 
+                    label: 'In-Time', 
+                    render: (w) => <span className="text-xs text-slate-600">{fmtDateTime(w.inTime)}</span> 
+                  },
+                  { 
+                    key: 'gross', 
+                    label: 'Gross (Kg)', 
+                    className: 'text-right font-medium',
+                    render: (w) => Number(w.gross).toLocaleString('en-IN')
+                  },
+                  { 
+                    key: 'tare', 
+                    label: 'Tare (Kg)', 
+                    className: 'text-right font-medium',
+                    render: (w) => Number(w.tare).toLocaleString('en-IN')
+                  },
+                  { 
+                    key: 'net', 
+                    label: 'Net Wt. (Kg)', 
+                    className: 'text-right',
+                    render: (w) => <span className="font-bold text-brand-700">{Number(w.net).toLocaleString('en-IN')}</span> 
+                  },
+                  { 
+                    key: 'status', 
+                    label: 'Status', 
+                    render: (w) => <Badge tone={w.status}>{w.status}</Badge> 
+                  },
+                ]}
+              />
+            </div>
+          </>
         )}
       </Card>
 

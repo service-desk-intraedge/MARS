@@ -71,18 +71,18 @@ export default function Gate() {
   return (
     <>
       <PageHeader crumbs={['Security', 'Gate Entry / Exit']} title="Gate Entry / Exit Verification" subtitle="Scan the QR on the gate pass or type the pass / vehicle number." />
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
-        <div className="min-w-0 space-y-6 lg:col-span-2">
-          <Card title="Verify Gate Pass">
-            <form onSubmit={(e) => { e.preventDefault(); q.trim() && open(q.trim()) }} className="flex flex-col gap-2 sm:flex-row">
+      <div className="flex flex-col gap-6">
+        <div className="w-full space-y-6">
+          <Card title="Verify Gate Pass" className="w-full">
+            <form onSubmit={(e) => { e.preventDefault(); q.trim() && open(q.trim()) }} className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <Input autoFocus placeholder="e.g. NRGP-2026-0001 or TS08CD1122" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Gate pass or vehicle number" className="flex-1" />
-              <Button icon={ScanLine} type="submit" className="shrink-0 w-full sm:w-auto">Verify</Button>
+              <Button icon={ScanLine} type="submit" className="shrink-0 w-full sm:w-auto px-6">Verify</Button>
             </form>
             <p className="mt-2 text-xs text-slate-400">USB / Bluetooth QR scanners type the code into this box automatically.</p>
           </Card>
 
           {p && (
-            <Card>
+            <Card className="w-full">
               <div className={`flex items-start gap-3 rounded-xl p-4 ${valid ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>
                 {valid ? <CheckCircle2 size={24} className="shrink-0 mt-0.5" /> : <XCircle size={24} className="shrink-0 mt-0.5" />}
                 <div className="min-w-0 flex-1">
@@ -169,71 +169,129 @@ export default function Gate() {
         <Card 
           title="Expected at the Gate" 
           actions={
-            <div className="flex items-center gap-1.5 text-xs">
-              <label className="flex items-center gap-1 text-slate-500 font-medium">
-                <span className="text-[11px]">From</span>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs w-full sm:w-auto">
+              <label className="flex items-center gap-1 text-slate-500 font-medium flex-1 sm:flex-initial min-w-[120px]">
+                <span className="text-[11px] shrink-0">From</span>
                 <input
-                  type="datetime-local"
+                  type="date"
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
-                  className="w-[125px] sm:w-auto rounded-lg border border-slate-200 bg-slate-50/80 px-1.5 py-1 text-[11px] sm:text-xs text-slate-700 shadow-2xs focus:border-brand-500 focus:bg-white focus:outline-none"
-                  title="From date and time"
+                  className="w-full sm:w-auto min-w-0 rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1 text-[11px] sm:text-xs text-slate-700 shadow-2xs focus:border-brand-500 focus:bg-white focus:outline-none"
+                  title="From date"
                 />
               </label>
-              <label className="flex items-center gap-1 text-slate-500 font-medium">
-                <span className="text-[11px]">To</span>
+              <label className="flex items-center gap-1 text-slate-500 font-medium flex-1 sm:flex-initial min-w-[120px]">
+                <span className="text-[11px] shrink-0">To</span>
                 <input
-                  type="datetime-local"
+                  type="date"
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
-                  className="w-[125px] sm:w-auto rounded-lg border border-slate-200 bg-slate-50/80 px-1.5 py-1 text-[11px] sm:text-xs text-slate-700 shadow-2xs focus:border-brand-500 focus:bg-white focus:outline-none"
-                  title="To date and time"
+                  className="w-full sm:w-auto min-w-0 rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1 text-[11px] sm:text-xs text-slate-700 shadow-2xs focus:border-brand-500 focus:bg-white focus:outline-none"
+                  title="To date"
                 />
               </label>
               {(fromDate || toDate) && (
                 <button
                   type="button"
                   onClick={() => { setFromDate(''); setToDate('') }}
-                  className="inline-flex items-center justify-center rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+                  className="inline-flex items-center justify-center rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition shrink-0"
                   title="Clear date filters"
                 >
-                  <X size={13} />
+                  <X size={14} />
                 </button>
               )}
             </div>
           } 
-          className="lg:col-span-3 min-w-0" 
+          className="w-full min-w-0" 
           pad={false}
         >
           {!awaiting.data ? (
             <Loading />
           ) : (
-            <Table
-              rows={rows}
-              empty="No approved passes waiting"
-              onRowClick={(x) => { setQ(x.passNo); open(x.passNo) }}
-              columns={[
-                { key: 'passNo', label: 'Pass No.', render: (x) => <span className="font-semibold text-brand-700 whitespace-nowrap">{x.passNo}</span> },
-                { key: 'vehicleNo', label: 'Vehicle', render: (x) => <span className="font-medium whitespace-nowrap">{x.vehicleNo || '—'}</span> },
-                { key: 'partyName', label: 'Party', render: (x) => <span className="max-w-[160px] truncate block" title={x.partyName}>{x.partyName || '—'}</span> },
-                { key: 'dir', label: 'Expected', render: (x) => (
-                  <Badge tone={x.gateStatus === 'Exited' ? 'info' : x.direction === 'Inward' ? 'Approved' : 'Pending'}>
-                    {x.gateStatus === 'Exited' ? 'Return (RGP)' : x.direction === 'Inward' ? 'Entry' : 'Exit'}
-                  </Badge>
-                )},
-                {
-                  key: 'due',
-                  label: 'Due',
-                  render: (x) => {
-                    if (x.gateStatus === 'Exited') {
-                      const rd = x.revisedReturnDate || x.expectedReturnDate
-                      return <span className={rd < new Date().toISOString().slice(0, 10) ? 'font-medium text-rose-600 whitespace-nowrap' : 'whitespace-nowrap'}>{fmtDate(rd)}</span>
-                    }
-                    return <span className="whitespace-nowrap">{fmtDateTime(x.decidedAt || x.createdAt)}</span>
-                  }
-                },
-              ]}
-            />
+            <>
+              {/* Mobile Card View (< sm) */}
+              <div className="block sm:hidden divide-y divide-slate-100">
+                {rows.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-sm text-slate-400">
+                    No approved passes waiting
+                  </div>
+                ) : (
+                  rows.map((x, idx) => {
+                    const isExited = x.gateStatus === 'Exited'
+                    const rd = x.revisedReturnDate || x.expectedReturnDate
+                    const isOverdue = isExited && rd && rd < new Date().toISOString().slice(0, 10)
+                    return (
+                      <div
+                        key={x.id}
+                        onClick={() => { setQ(x.passNo); open(x.passNo) }}
+                        className={`p-4 active:bg-slate-100 transition cursor-pointer flex flex-col gap-2.5 ${
+                          idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-sm text-brand-700 tracking-tight">
+                            {x.passNo}
+                          </span>
+                          <Badge tone={isExited ? 'info' : x.direction === 'Inward' ? 'Approved' : 'Pending'}>
+                            {isExited ? 'Return (RGP)' : x.direction === 'Inward' ? 'Entry' : 'Exit'}
+                          </Badge>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-medium text-slate-800 truncate" title={x.partyName}>
+                            {x.partyName || '—'}
+                          </span>
+                          {x.vehicleNo && (
+                            <span className="font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
+                              {x.vehicleNo}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100/80">
+                          <span>Due:</span>
+                          {isExited ? (
+                            <span className={isOverdue ? 'font-semibold text-rose-600' : 'font-medium'}>
+                              {fmtDate(rd)} {isOverdue && '(Overdue)'}
+                            </span>
+                          ) : (
+                            <span>{fmtDateTime(x.decidedAt || x.createdAt)}</span>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+
+              {/* Desktop Table View (>= sm) */}
+              <div className="hidden sm:block">
+                <Table
+                  rows={rows}
+                  empty="No approved passes waiting"
+                  onRowClick={(x) => { setQ(x.passNo); open(x.passNo) }}
+                  columns={[
+                    { key: 'passNo', label: 'Pass No.', render: (x) => <span className="font-semibold text-brand-700 whitespace-nowrap">{x.passNo}</span> },
+                    { key: 'vehicleNo', label: 'Vehicle', render: (x) => <span className="font-medium whitespace-nowrap">{x.vehicleNo || '—'}</span> },
+                    { key: 'partyName', label: 'Party', render: (x) => <span className="max-w-[160px] truncate block" title={x.partyName}>{x.partyName || '—'}</span> },
+                    { key: 'dir', label: 'Expected', render: (x) => (
+                      <Badge tone={x.gateStatus === 'Exited' ? 'info' : x.direction === 'Inward' ? 'Approved' : 'Pending'}>
+                        {x.gateStatus === 'Exited' ? 'Return (RGP)' : x.direction === 'Inward' ? 'Entry' : 'Exit'}
+                      </Badge>
+                    )},
+                    {
+                      key: 'due',
+                      label: 'Due',
+                      render: (x) => {
+                        if (x.gateStatus === 'Exited') {
+                          const rd = x.revisedReturnDate || x.expectedReturnDate
+                          return <span className={rd < new Date().toISOString().slice(0, 10) ? 'font-medium text-rose-600 whitespace-nowrap' : 'whitespace-nowrap'}>{fmtDate(rd)}</span>
+                        }
+                        return <span className="whitespace-nowrap">{fmtDateTime(x.decidedAt || x.createdAt)}</span>
+                      }
+                    },
+                  ]}
+                />
+              </div>
+            </>
           )}
         </Card>
       </div>

@@ -20,9 +20,27 @@ const optText = (max = 500) => trimmed(max).optional().nullable().transform((v) 
 const reqText = (label, max = 500) => trimmed(max).min(1, `${label} is required`)
 
 // Indian registration plates: TS-12-AB-3345, TS12AB3345, KA-01-1234 ...
-export const VEHICLE_RE = /^[A-Z]{2}-?\d{1,2}-?[A-Z]{0,3}-?\d{3,4}$/
+export const VEHICLE_RE = /^[A-Z]{2}-?\d{1,2}-?[A-Z]{0,3}-?\d{1,4}$/
 export const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/
-export const normaliseVehicle = (v) => v.trim().toUpperCase()
+
+/**
+ * Normalizes Indian vehicle registration numbers into standard format:
+ * e.g. TN14TT1234 -> TS-12-AB-3345 style (STATE-RTO-SERIES-NUMBER)
+ *      TS-12-AB-3345 -> TS-12-AB-3345
+ *      TS12AP1234   -> TS-12-AP-1234
+ *      KA011234     -> KA-01-1234
+ */
+export const normaliseVehicle = (v) => {
+  if (!v) return v
+  const clean = String(v).toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const m = clean.match(/^([A-Z]{2})(\d{1,2})([A-Z]{0,3})(\d{1,4})$/)
+  if (!m) return String(v).trim().toUpperCase()
+  const state = m[1]
+  const rto = m[2].padStart(2, '0')
+  const series = m[3]
+  const num = m[4].padStart(4, '0')
+  return series ? `${state}-${rto}-${series}-${num}` : `${state}-${rto}-${num}`
+}
 
 const itemSchema = z.object({
   materialId: z.coerce.number().int().positive().optional().nullable(),

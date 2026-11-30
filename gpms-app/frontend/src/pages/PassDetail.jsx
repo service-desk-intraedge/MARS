@@ -94,66 +94,68 @@ export default function PassDetail() {
 
   return (
     <div className="w-full max-w-full overflow-hidden">
-      <PageHeader
-        crumbs={[p.typeLabel, p.passNo]}
-        title={p.passNo}
-        subtitle={`${p.typeLabel} · Raised by ${p.requester.name} on ${fmtDateTime(p.createdAt)}`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button tone="secondary" icon={ArrowLeft} onClick={() => navigate(-1)}>Back</Button>
-            {p.status === 'Approved' && !p.deletedAt && (
-              <Button tone="secondary" icon={Printer} onClick={() => window.print()}>Print / PDF</Button>
-            )}
-            {p.type === 'RGP' && p.status === 'Approved' && !p.deletedAt && p.requester.id === user.id && (
-              <Button tone="secondary" icon={Pencil} onClick={() => setReviseOpen(true)}>Revise Date</Button>
-            )}
-            {p.status === 'Rejected' && !p.deletedAt && p.requester.id === user.id && (
-              <Button icon={Pencil} to={`/passes/${p.type}/${p.id}/edit`}>Amend & Resubmit</Button>
-            )}
-            {can('direct') && !p.deletedAt && (
-              <Button tone="danger" icon={Trash2} onClick={() => setDelOpen(true)}>Delete</Button>
-            )}
-          </div>
-        }
-      />
+      <div className="no-print">
+        <PageHeader
+          crumbs={[p.typeLabel, p.passNo]}
+          title={p.passNo}
+          subtitle={`${p.typeLabel} · Raised by ${p.requester.name} on ${fmtDateTime(p.createdAt)}`}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button tone="secondary" icon={ArrowLeft} onClick={() => navigate(-1)}>Back</Button>
+              {p.status === 'Approved' && !p.deletedAt && (
+                <Button tone="secondary" icon={Printer} onClick={() => window.print()}>Print / PDF</Button>
+              )}
+              {p.type === 'RGP' && p.status === 'Approved' && !p.deletedAt && p.requester.id === user.id && (
+                <Button tone="secondary" icon={Pencil} onClick={() => setReviseOpen(true)}>Revise Date</Button>
+              )}
+              {p.status === 'Rejected' && !p.deletedAt && p.requester.id === user.id && (
+                <Button icon={Pencil} to={`/passes/${p.type}/${p.id}/edit`}>Amend & Resubmit</Button>
+              )}
+              {can('direct') && !p.deletedAt && (
+                <Button tone="danger" icon={Trash2} onClick={() => setDelOpen(true)}>Delete</Button>
+              )}
+            </div>
+          }
+        />
 
-      {p.deletedAt && (
-        <div className="mb-5 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50/80 p-4 text-sm text-rose-800 shadow-xs">
-          <AlertTriangle className="h-5 w-5 shrink-0 text-rose-600 mt-0.5" />
-          <div>
-            <span className="font-semibold">This gate pass was deleted</span> on {fmtDateTime(p.deletedAt)}.
-            <p className="mt-0.5 text-rose-700">Reason: “{p.deleteReason}”. This pass is void and not valid for gate movement.</p>
+        {p.deletedAt && (
+          <div className="mb-5 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50/80 p-4 text-sm text-rose-800 shadow-xs">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-rose-600 mt-0.5" />
+            <div>
+              <span className="font-semibold">This gate pass was deleted</span> on {fmtDateTime(p.deletedAt)}.
+              <p className="mt-0.5 text-rose-700">Reason: “{p.deleteReason}”. This pass is void and not valid for gate movement.</p>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {p.status === 'Rejected' && !p.deletedAt && (
-        <div className="mb-5 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-sm text-amber-900 shadow-xs">
-          <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 mt-0.5" />
-          <div>
-            <span className="font-semibold">Gate Pass Rejected</span> by {p.approvedBy || 'Approver'}.
-            <p className="mt-0.5 text-amber-800">Remarks: “{p.decisionRemarks || 'No remarks provided'}”. You may amend and resubmit.</p>
+        {p.status === 'Rejected' && !p.deletedAt && (
+          <div className="mb-5 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-sm text-amber-900 shadow-xs">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 mt-0.5" />
+            <div>
+              <span className="font-semibold">Gate Pass Rejected</span> by {p.approvedBy || 'Approver'}.
+              <p className="mt-0.5 text-amber-800">Remarks: “{p.decisionRemarks || 'No remarks provided'}”. You may amend and resubmit.</p>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {isOverdue && (
-        <div className="mb-5 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 shadow-xs">
-          <Clock className="h-5 w-5 shrink-0 text-amber-600 mt-0.5" />
-          <div>
-            <span className="font-semibold">Overdue Returnable Gate Pass</span>
-            <p className="mt-0.5 text-amber-800">
-              Expected return date was <strong>{fmtDate(p.expectedReturnDate)}</strong>. Items have not yet been marked returned at the gate.
-            </p>
+        {isOverdue && (
+          <div className="mb-5 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 shadow-xs">
+            <Clock className="h-5 w-5 shrink-0 text-amber-600 mt-0.5" />
+            <div>
+              <span className="font-semibold">Overdue Returnable Gate Pass</span>
+              <p className="mt-0.5 text-amber-800">
+                Expected return date was <strong>{fmtDate(p.expectedReturnDate)}</strong>. Items have not yet been marked returned at the gate.
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 lg:grid-cols-3 print:block print:w-full">
         {/* Main Pass Document Section */}
-        <div className="space-y-6 lg:col-span-2 min-w-0">
+        <div className="space-y-6 lg:col-span-2 min-w-0 print:w-full print:max-w-full print:m-0 print:p-0">
           {/* Printable Document Sheet Card */}
-          <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden print:border print:shadow-none">
+          <div className="print-document rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden print:border print:shadow-none">
             {/* Document Header with Company Branding & Clean QR Badge */}
             <div className="border-b border-slate-200 bg-linear-to-r from-slate-900 via-slate-800 to-indigo-950 px-5 py-5 text-white sm:px-7">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -219,7 +221,7 @@ export default function PassDetail() {
               
               {/* Dedicated Gate Security QR Verification Bar for Approved Passes */}
               {p.status === 'Approved' && !p.deletedAt && p.type !== 'STORE' && (
-                <div className="rounded-xl border border-indigo-100 bg-linear-to-r from-indigo-50/70 via-slate-50 to-indigo-50/50 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-2xs">
+                <div className="rounded-xl border border-indigo-100 bg-linear-to-r from-indigo-50/70 via-slate-50 to-indigo-50/50 p-3 sm:p-4 print:p-2.5 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-2xs print:shadow-none">
                   <div className="flex items-center gap-4 text-center sm:text-left">
                     <div className="hidden sm:flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
                       <QrCode className="h-6 w-6" />
@@ -240,7 +242,7 @@ export default function PassDetail() {
                   </div>
 
                   {/* Clean Framed QR Code */}
-                  <div className="flex shrink-0 flex-col items-center justify-center rounded-xl bg-white p-3 border border-indigo-200/80 shadow-xs">
+                  <div className="flex shrink-0 flex-col items-center justify-center rounded-xl bg-white p-2 sm:p-3 print:p-1.5 border border-indigo-200/80 shadow-xs print:shadow-none">
                     <QRCodeSVG value={`GPMS:${p.passNo}`} size={84} level="M" />
                     <span className="mt-1.5 font-mono text-[10px] font-bold text-indigo-950 tracking-wider">
                       {p.passNo}
@@ -250,9 +252,9 @@ export default function PassDetail() {
               )}
 
               {/* Primary Section: 2 Column Box (Party & Transit Logistics) */}
-              <div className="grid gap-6 md:grid-cols-2">
+              <div className="grid gap-4 sm:gap-6 md:grid-cols-2 print:gap-3">
                 {/* Left: Consignor / Consignee / Party Details */}
-                <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 p-4 sm:p-5">
+                <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 p-3 sm:p-4 print:p-3 print:bg-white">
                   <div className="flex items-center gap-2 border-b border-slate-200 pb-2.5 text-xs font-bold uppercase tracking-wider text-slate-600">
                     <Building2 className="h-4 w-4 text-brand-600" />
                     <span>Party & Organizational Info</span>
@@ -314,7 +316,7 @@ export default function PassDetail() {
                 </div>
 
                 {/* Right: Logistics, Vehicle & Transit */}
-                <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 p-4 sm:p-5 flex flex-col justify-between">
+                <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 p-3 sm:p-4 print:p-3 print:bg-white flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between border-b border-slate-200 pb-2.5 text-xs font-bold uppercase tracking-wider text-slate-600">
                       <div className="flex items-center gap-2">
@@ -402,7 +404,53 @@ export default function PassDetail() {
                   </span>
                 </div>
 
-                <div className="overflow-x-auto">
+                {/* Mobile View: Clean Card Blocks (< sm screens, hidden on print) */}
+                <div className="divide-y divide-slate-100 sm:hidden print:hidden">
+                  {p.items && p.items.length > 0 ? (
+                    p.items.map((it, idx) => (
+                      <div key={it.id || idx} className="p-3.5 bg-white space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-semibold text-slate-900 text-xs leading-snug">
+                            <span className="inline-block font-mono text-[11px] text-slate-400 mr-1.5">
+                              #{it.lineNo || idx + 1}
+                            </span>
+                            {it.description}
+                          </div>
+                          <div className="font-bold text-slate-900 text-xs shrink-0 font-mono">
+                            {inr(it.approxValue)}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-50">
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700">
+                              {it.quantity} {it.uom}
+                            </span>
+                            {it.quantity && it.approxValue && (
+                              <span className="text-[10px] text-slate-400">
+                                (@ {inr(it.approxValue / it.quantity)})
+                              </span>
+                            )}
+                          </div>
+                          {it.remarks && (
+                            <span className="text-[10px] text-slate-400 max-w-[140px] truncate" title={it.remarks}>
+                              {it.remarks}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="p-4 text-center text-xs text-slate-400">No item details specified.</div>
+                  )}
+                  <div className="p-3 bg-slate-50 flex items-center justify-between text-xs font-bold border-t border-slate-200">
+                    <span className="text-slate-600 uppercase tracking-wider text-[11px]">Total Declared Value</span>
+                    <span className="text-sm font-bold text-brand-700">{inr(p.totalValue)}</span>
+                  </div>
+                </div>
+
+                {/* Desktop & Print View: Full Schedule Table */}
+                <div className="hidden sm:block print:block overflow-x-auto">
                   <table className="w-full text-left text-sm whitespace-nowrap min-w-max">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500 uppercase tracking-wider">

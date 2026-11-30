@@ -196,7 +196,21 @@ router.get('/', async (req, res) => {
     where.push(`(v.pass_no ILIKE ${p1} OR v.visitor_name ILIKE ${p1} OR v.contact_no ILIKE ${p1} OR v.coming_from ILIKE ${p1} OR v.host_name ILIKE ${p1})`)
   }
   const { rows } = await query(`${SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY v.created_at DESC LIMIT ${q.limit}`, params)
-  res.json({ data: rows.map(toVisitor) })
+
+  // System-wide counts for visitor register metrics & tabs
+  const statsRes = await query(`
+    SELECT 
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE in_time IS NOT NULL AND out_time IS NULL)::int AS inside,
+      COUNT(*) FILTER (WHERE status = 'Pending')::int AS pending,
+      COUNT(*) FILTER (WHERE status = 'Approved')::int AS approved,
+      COUNT(*) FILTER (WHERE status = 'Rejected')::int AS rejected,
+      COUNT(*) FILTER (WHERE visit_type = 'Factory Visit' OR purpose ILIKE '%Factory Visit%')::int AS factory
+    FROM visitor_gate_passes
+  `)
+  const counts = statsRes.rows[0] || { total: 0, inside: 0, pending: 0, approved: 0, rejected: 0, factory: 0 }
+
+  res.json({ data: rows.map(toVisitor), counts })
 })
 
 router.post('/:id/decision', async (req, res) => {

@@ -189,6 +189,14 @@ export default function Masters() {
           : edit[fl.key],
       ])
     )
+    if (body.phone) {
+      body.phone = String(body.phone).trim().replace(/\D/g, '')
+      if (body.phone.length > 0 && body.phone.length !== 10) {
+        setErrors({ phone: 'Enter a valid 10-digit mobile number' })
+        toast('Phone number must be exactly 10 digits', 'error')
+        return
+      }
+    }
     if (kind === 'vendors') {
       body.gstinList = (edit.gstinList || []).filter((g) => g.gstin && g.gstin.trim())
     }
@@ -537,8 +545,13 @@ export default function Masters() {
                       <Input 
                         type={fl.type || 'text'} 
                         value={edit[fl.key] ?? ''} 
-                        onChange={(e) => setEdit({ ...edit, [fl.key]: fl.upper ? e.target.value.toUpperCase() : e.target.value })} 
-                        placeholder={fl.hint || `Enter ${fl.label.toLowerCase()}`}
+                        onChange={(e) => {
+                          const val = fl.key === 'phone'
+                            ? e.target.value.replace(/\D/g, '').slice(0, 10)
+                            : (fl.upper ? e.target.value.toUpperCase() : e.target.value)
+                          setEdit({ ...edit, [fl.key]: val })
+                        }} 
+                        placeholder={fl.key === 'phone' ? 'e.g. 9876543210' : (fl.hint || `Enter ${fl.label.toLowerCase()}`)}
                       />
                     )}
                   </Field>
@@ -609,11 +622,11 @@ export default function Masters() {
                               placeholder="Local contact name"
                             />
                           </Field>
-                          <Field label="Phone">
+                          <Field label="Phone" hint="10-digit mobile number">
                             <Input
                               value={g.phone || ''}
-                              onChange={(e) => updateGstinRow(idx, 'phone', e.target.value)}
-                              placeholder="Local contact phone"
+                              onChange={(e) => updateGstinRow(idx, 'phone', e.target.value.replace(/\D/g, '').slice(0, 10))}
+                              placeholder="e.g. 9876543210"
                             />
                           </Field>
                         </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ExternalLink, Paperclip, Printer, Pencil, Trash2, X, Check, Image as ImageIcon } from 'lucide-react'
+import { ExternalLink, Paperclip, Printer, Pencil, Trash2, X, Check, Image as ImageIcon, QrCode } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { api, useApi } from '../api.js'
 import { useAuth } from '../auth.jsx'
@@ -128,26 +128,96 @@ export function PassDetailModal({ passId, open, onClose, onChanged }) {
               </div>
             )}
 
-            {/* Header info banner */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div>
-                <div className="text-[11px] font-bold tracking-wider uppercase text-slate-400">Mars International India Pvt. Ltd.</div>
-                <h3 className="mt-0.5 text-lg font-bold text-slate-900">{p.typeLabel}</h3>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  <Badge>{p.deletedAt ? 'Deleted' : p.status}</Badge>
-                  {p.isDirectEntry && <Badge tone="Direct">Direct Entry</Badge>}
-                  <Badge tone="info">{p.direction}</Badge>
-                  {p.gateStatus !== 'NotReady' && <Badge tone="neutral">Gate: {GATE_STATUS_LABELS[p.gateStatus]}</Badge>}
+            {/* Header info banner: Unified with full Pass Detail corporate branding */}
+            <div className="rounded-2xl border border-slate-200 bg-linear-to-r from-slate-900 via-slate-800 to-indigo-950 p-5 text-white overflow-hidden shadow-2xs">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span className="text-[10px] font-bold tracking-widest text-indigo-200 uppercase">
+                      MARS International India Pvt. Ltd.
+                    </span>
+                  </div>
+                  <h3 className="mt-1 text-xl font-black tracking-tight text-white uppercase">
+                    {p.typeLabel}
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-slate-300">
+                    Official Movement Document · Gate Pass Management System
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between sm:flex-col sm:items-end gap-1.5 bg-white/5 sm:bg-transparent p-2.5 sm:p-0 rounded-xl border border-white/10 sm:border-none">
+                  <div>
+                    <div className="text-[9px] uppercase tracking-wider text-indigo-300 sm:text-right font-medium">Pass Number</div>
+                    <span className="inline-block mt-0.5 rounded-lg bg-white/10 px-2.5 py-0.5 font-mono text-xs font-bold tracking-wide text-white border border-white/15">
+                      {p.passNo}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-indigo-200/90 sm:text-right">
+                    Dated: <strong>{fmtDate(p.createdAt)}</strong>
+                  </span>
                 </div>
               </div>
 
-              {p.status === 'Approved' && !p.deletedAt && p.type !== 'STORE' && (
-                <div className="flex flex-col items-center rounded-xl bg-white p-2 border border-slate-200 shadow-2xs">
-                  <QRCodeSVG value={`GPMS:${p.passNo}`} size={76} />
-                  <span className="mt-1 text-[10px] text-slate-400 font-medium">Scan at gate</span>
-                </div>
-              )}
+              {/* Status and Direction Bar */}
+              <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2.5 text-xs">
+                <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                  p.deletedAt ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' :
+                  p.status === 'Approved' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' :
+                  p.status === 'Rejected' ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' :
+                  'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                }`}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${p.status === 'Approved' ? 'bg-emerald-400' : p.status === 'Pending' ? 'bg-amber-400' : 'bg-rose-400'}`}></span>
+                  {p.deletedAt ? 'VOID / DELETED' : p.status}
+                </span>
+
+                <span className="inline-flex items-center rounded-md bg-blue-500/20 px-2 py-0.5 text-[10px] font-semibold text-blue-200 border border-blue-500/30 uppercase tracking-wide">
+                  {p.direction}
+                </span>
+
+                {p.isDirectEntry && (
+                  <span className="inline-flex items-center rounded-md bg-purple-500/20 px-2 py-0.5 text-[10px] font-semibold text-purple-200 border border-purple-500/30">
+                    Direct Entry
+                  </span>
+                )}
+
+                <span className="inline-flex items-center rounded-md bg-slate-700/50 px-2 py-0.5 text-[10px] font-medium text-slate-300 border border-white/5">
+                  Gate: {GATE_STATUS_LABELS[p.gateStatus] || p.gateStatus}
+                </span>
+              </div>
             </div>
+
+            {/* Dedicated Gate Security QR Verification Bar for Approved Passes */}
+            {p.status === 'Approved' && !p.deletedAt && p.type !== 'STORE' && (
+              <div className="rounded-xl border border-indigo-100 bg-linear-to-r from-indigo-50/70 via-slate-50 to-indigo-50/50 p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-2xs">
+                <div className="flex items-center gap-3 text-center sm:text-left">
+                  <div className="hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+                    <QrCode className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-center sm:justify-start gap-1.5">
+                      <span className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                        Gate Security Scan Code
+                      </span>
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
+                        Valid for Gate Transit
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-600 max-w-md">
+                      Scan at Gate Entry/Exit to verify identity and authorize transit.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Clean Framed QR Code */}
+                <div className="flex shrink-0 flex-col items-center justify-center rounded-xl bg-white p-2.5 border border-indigo-200/80 shadow-xs">
+                  <QRCodeSVG value={`GPMS:${p.passNo}`} size={72} level="M" />
+                  <span className="mt-1 font-mono text-[9px] font-bold text-indigo-950 tracking-wider">
+                    {p.passNo}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Pass details summary */}
             <div className="rounded-xl border border-slate-200 p-4">
@@ -185,12 +255,52 @@ export function PassDetailModal({ passId, open, onClose, onChanged }) {
               </dl>
             </div>
 
-            {/* Material items table */}
+            {/* Material items table & mobile responsive cards */}
             <div className="overflow-hidden rounded-xl border border-slate-200">
-              <div className="bg-slate-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
-                Material Items
+              <div className="bg-slate-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 flex items-center justify-between">
+                <span>Material Items ({p.items?.length || 0})</span>
+                <span className="text-[11px] font-bold text-slate-700">Total: {inr(p.totalValue)}</span>
               </div>
-              <div className="overflow-x-auto">
+
+              {/* Mobile Card List (< sm screens) */}
+              <div className="divide-y divide-slate-100 sm:hidden">
+                {p.items?.map((it, idx) => (
+                  <div key={it.id || idx} className="p-3 bg-white space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-semibold text-slate-900 text-xs leading-snug">
+                        <span className="inline-block font-mono text-[11px] text-slate-400 mr-1.5">
+                          #{it.lineNo || idx + 1}
+                        </span>
+                        {it.description}
+                      </div>
+                      <div className="font-bold text-slate-900 text-xs shrink-0 font-mono">
+                        {inr(it.approxValue)}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700">
+                          {it.quantity} {it.uom}
+                        </span>
+                        {it.quantity && it.approxValue && (
+                          <span className="text-[10px] text-slate-400">
+                            (@ {inr(it.approxValue / it.quantity)})
+                          </span>
+                        )}
+                      </div>
+                      {it.remarks && (
+                        <span className="text-[10px] text-slate-400 max-w-[150px] truncate" title={it.remarks}>
+                          {it.remarks}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table (>= sm screens) */}
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-xs whitespace-nowrap">
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50/50 text-slate-500 font-semibold">

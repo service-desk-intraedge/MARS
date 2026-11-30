@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { query } from '../db.js'
 import { authenticate, requirePermission as authorize } from '../lib/auth.js'
 import { parse } from '../lib/http.js'
-import { z } from '../lib/validators.js'
+import { z, normaliseVehicle } from '../lib/validators.js'
 
 export const router = Router()
 
@@ -1876,6 +1876,41 @@ router.get('/', authorize('gate_registers'), async (req, res) => {
      ORDER BY t.id DESC LIMIT ${q.limit}`,
     params,
   )
+
+  // If fetching Vendor Returnable Tools Slips, attach items array to each slip record
+  if (meta.table === 'vendor_returnable_tools_slips' && rows.length > 0) {
+    const slipIds = rows.map((r) => r.id)
+    const { rows: items } = await query(
+      `SELECT * FROM vendor_returnable_tools_items WHERE slip_id = ANY($1::int[]) ORDER BY id ASC`,
+      [slipIds]
+    )
+    const itemsBySlip = {}
+    items.forEach((it) => {
+      if (!itemsBySlip[it.slip_id]) itemsBySlip[it.slip_id] = []
+      itemsBySlip[it.slip_id].push(it)
+    })
+    rows.forEach((r) => {
+      r.items = itemsBySlip[r.id] || []
+    })
+  }
+
+  // If fetching Vehicle Condition Forms, attach criteria responses array to each form record
+  if (meta.table === 'vehicle_condition_forms' && rows.length > 0) {
+    const formIds = rows.map((r) => r.id)
+    const { rows: responses } = await query(
+      `SELECT * FROM vehicle_condition_responses WHERE form_id = ANY($1::int[]) ORDER BY id ASC`,
+      [formIds]
+    )
+    const respByForm = {}
+    responses.forEach((resp) => {
+      if (!respByForm[resp.form_id]) respByForm[resp.form_id] = []
+      respByForm[resp.form_id].push(resp)
+    })
+    rows.forEach((r) => {
+      r.responses = respByForm[r.id] || []
+    })
+  }
+
   res.json({ data: rows })
 })
 
@@ -1896,6 +1931,10 @@ router.post('/', authorize('gate_registers'), async (req, res) => {
   for (const col of tableSchema) {
     if (fields[col.name] !== undefined && fields[col.name] !== '') {
       let val = fields[col.name]
+      // Standardize vehicle number format if column represents vehicle number
+      if (typeof val === 'string' && (col.name === 'vehicle_number' || col.name.includes('vehicle_number') || col.name === 'vehicle_no')) {
+        val = normaliseVehicle(val)
+      }
       // If a time string (HH:mm or HH:mm:ss) was selected for a timestamptz column, convert to ISO date-time
       if (typeof val === 'string' && /^\d{2}:\d{2}(:\d{2})?$/.test(val) && (col.type === 'timestamptz' || col.type === 'timestamp')) {
         const [hh, mm, ss] = val.split(':')
@@ -1929,6 +1968,91 @@ router.post('/', authorize('gate_registers'), async (req, res) => {
       insertFields.push('in_at');
       insertParams.push(new Date());
     }
+    if (colNames.includes('assessed_at') && !insertFields.includes('assessed_at')) {
+      insertFields.push('assessed_at');
+      insertParams.push(new Date());
+    }
+
+    // Auto-populate redundant signature columns from companion name fields if not supplied
+    if (colNames.includes('driver_signature') && !insertFields.includes('driver_signature') && fields.driver_name) {
+      insertFields.push('driver_signature')
+      insertParams.push(fields.driver_name)
+    }
+    if (colNames.includes('driver_in_signature') && !insertFields.includes('driver_in_signature') && fields.driver_name) {
+      insertFields.push('driver_in_signature')
+      insertParams.push(fields.driver_name)
+    }
+    if (colNames.includes('driver_out_signature') && !insertFields.includes('driver_out_signature') && fields.driver_name) {
+      insertFields.push('driver_out_signature')
+      insertParams.push(fields.driver_name)
+    }
+    if (colNames.includes('received_by_signature') && !insertFields.includes('received_by_signature') && fields.received_by_name) {
+      insertFields.push('received_by_signature')
+      insertParams.push(fields.received_by_name)
+    }
+    if (colNames.includes('signature') && !insertFields.includes('signature') && fields.received_by_name) {
+      insertFields.push('signature')
+      insertParams.push(fields.received_by_name)
+    }
+    if (colNames.includes('trainer_signature') && !insertFields.includes('trainer_signature') && fields.training_conducted_by) {
+      insertFields.push('trainer_signature')
+      insertParams.push(fields.training_conducted_by)
+    }
+    if (colNames.includes('trainee_signature') && !insertFields.includes('trainee_signature') && fields.trainee_name) {
+      insertFields.push('trainee_signature')
+      insertParams.push(fields.trainee_name)
+    }
+    if (colNames.includes('tools_brought_by_signature') && !insertFields.includes('tools_brought_by_signature') && fields.tools_brought_by_name) {
+      insertFields.push('tools_brought_by_signature')
+      insertParams.push(fields.tools_brought_by_name)
+    }
+    if (colNames.includes('tools_taken_by_signature') && !insertFields.includes('tools_taken_by_signature') && fields.tools_taken_by_name) {
+      insertFields.push('tools_taken_by_signature')
+      insertParams.push(fields.tools_taken_by_name)
+    }
+    if (colNames.includes('taken_signature') && !insertFields.includes('taken_signature') && fields.taken_by_name) {
+      insertFields.push('taken_signature')
+      insertParams.push(fields.taken_by_name)
+    }
+    if (colNames.includes('deposit_signature') && !insertFields.includes('deposit_signature') && fields.deposit_by_name) {
+      insertFields.push('deposit_signature')
+      insertParams.push(fields.deposit_by_name)
+    }
+    if (colNames.includes('associate_signature_at_issue') && !insertFields.includes('associate_signature_at_issue') && fields.associate_name_at_issue) {
+      insertFields.push('associate_signature_at_issue')
+      insertParams.push(fields.associate_name_at_issue)
+    }
+    if (colNames.includes('associate_signature_at_return') && !insertFields.includes('associate_signature_at_return') && fields.associate_name_at_return) {
+      insertFields.push('associate_signature_at_return')
+      insertParams.push(fields.associate_name_at_return)
+    }
+    if (colNames.includes('supervisor_signature') && !insertFields.includes('supervisor_signature') && fields.test_conducted_by_name) {
+      insertFields.push('supervisor_signature')
+      insertParams.push(fields.test_conducted_by_name)
+    }
+    if (colNames.includes('receiver_signature') && !insertFields.includes('receiver_signature')) {
+      const companion = fields.sample_receiver_name || fields.party_name
+      if (companion) {
+        insertFields.push('receiver_signature')
+        insertParams.push(companion)
+      }
+    }
+    if (colNames.includes('security_signature_at_issue') && !insertFields.includes('security_signature_at_issue') && fields.security_name_at_issue) {
+      insertFields.push('security_signature_at_issue')
+      insertParams.push(fields.security_name_at_issue)
+    }
+    if (colNames.includes('security_signature_at_return') && !insertFields.includes('security_signature_at_return') && fields.security_name_at_return) {
+      insertFields.push('security_signature_at_return')
+      insertParams.push(fields.security_name_at_return)
+    }
+    if (colNames.includes('security_signature_at_entry') && !insertFields.includes('security_signature_at_entry') && fields.security_name_at_entry) {
+      insertFields.push('security_signature_at_entry')
+      insertParams.push(fields.security_name_at_entry)
+    }
+    if (colNames.includes('security_signature_at_exit') && !insertFields.includes('security_signature_at_exit') && fields.security_name_at_exit) {
+      insertFields.push('security_signature_at_exit')
+      insertParams.push(fields.security_name_at_exit)
+    }
 
     // Capture security signature/name from logged-in personnel if field exists in table but was not provided
     for (const colName of colNames) {
@@ -1946,21 +2070,122 @@ router.post('/', authorize('gate_registers'), async (req, res) => {
       `INSERT INTO ${meta.table} (${insertFields.join(', ')}) VALUES (${valuesStr}) RETURNING *`,
       insertParams
     )
-    return res.status(201).json(rows[0])
+    const insertedRecord = rows[0]
+
+    // If saving Vendor Returnable Tools Slips and items list was provided, insert tools items
+    if (meta.table === 'vendor_returnable_tools_slips' && Array.isArray(fields.items) && fields.items.length > 0) {
+      for (let i = 0; i < fields.items.length; i++) {
+        const it = fields.items[i]
+        if (!it.description_of_tools && !it.quantity) continue
+        await query(
+          `INSERT INTO vendor_returnable_tools_items 
+           (slip_id, line_serial_number, description_of_tools, quantity, quantity_taken_out, remarks, recorded_by) 
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            insertedRecord.id,
+            it.line_serial_number || String(i + 1),
+            it.description_of_tools || '',
+            parseFloat(it.quantity) || 0,
+            it.quantity_taken_out != null ? parseFloat(it.quantity_taken_out) : null,
+            it.remarks || null,
+            req.user.id
+          ]
+        )
+      }
+    }
+
+    // If saving Vehicle Condition Forms and criteria responses were provided, insert responses
+    if (meta.table === 'vehicle_condition_forms' && Array.isArray(fields.criteria) && fields.criteria.length > 0) {
+      for (const crit of fields.criteria) {
+        await query(
+          `INSERT INTO vehicle_condition_responses 
+           (form_id, criterion, response, remarks, assessment_category, weight, recorded_by) 
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            insertedRecord.id,
+            crit.criterion,
+            crit.response != null ? Boolean(crit.response) : null,
+            crit.remarks || null,
+            crit.assessment_category || crit.criterion,
+            crit.weight != null ? parseFloat(crit.weight) : null,
+            req.user.id
+          ]
+        )
+      }
+    }
+
+    return res.status(201).json(insertedRecord)
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: err.message })
   }
 })
 
-router.post('/:id/checkout', authorize('gate_registers'), async (req, res) => {
-  const { subcategory } = req.body
-  const meta = REGISTERS_META.find(r => r.subcategory === subcategory)
-  if (!meta) return res.status(400).json({ error: 'Unknown register' })
+router.post('/:id/checkout', authorize('gate_registers'), async (req, res, next) => {
+  try {
+    const { subcategory, ...exitData } = req.body
+    const meta = REGISTERS_META.find(r => r.subcategory === subcategory)
+    if (!meta) return res.status(400).json({ error: 'Unknown register' })
 
-  const { rows } = await query(`UPDATE ${meta.table} SET out_at = now() WHERE id = $1 AND out_at IS NULL RETURNING *`, [req.params.id])
-  if (!rows.length) return res.status(404).json({ error: 'Record not found or already checked out' })
-  res.json(rows[0])
+    const slipId = parseInt(req.params.id, 10)
+    if (isNaN(slipId)) return res.status(400).json({ error: 'Invalid record ID' })
+
+    if (meta.table === 'vendor_returnable_tools_slips') {
+      const today = new Date().toISOString().slice(0, 10)
+      const securityExitName = exitData.security_name_at_exit || req.user.name || 'Security'
+      const toolsTakenByName = exitData.tools_taken_by_name || 'Vendor Representative'
+      const toolsTakenDate = exitData.tools_taken_by_date ? exitData.tools_taken_by_date.slice(0, 10) : today
+      const securityExitDate = exitData.security_date_at_exit ? exitData.security_date_at_exit.slice(0, 10) : today
+
+      await query(
+        `UPDATE vendor_returnable_tools_slips 
+         SET tools_taken_by_name = $1,
+             tools_taken_by_signature = $2,
+             tools_taken_by_date = $3,
+             security_name_at_exit = $4,
+             security_signature_at_exit = $5,
+             security_date_at_exit = $6
+         WHERE id = $7`,
+        [
+          toolsTakenByName,
+          toolsTakenByName,
+          toolsTakenDate,
+          securityExitName,
+          securityExitName,
+          securityExitDate,
+          slipId
+        ]
+      )
+
+      // Update verified items quantities and remarks on exit
+      if (Array.isArray(exitData.items)) {
+        for (const it of exitData.items) {
+          const itemId = it.id ? parseInt(it.id, 10) : null
+          if (itemId) {
+            const qtyOut = (it.quantity_taken_out !== '' && it.quantity_taken_out != null) ? parseFloat(it.quantity_taken_out) : null
+            await query(
+              `UPDATE vendor_returnable_tools_items 
+               SET quantity_taken_out = $1, remarks = COALESCE($2, remarks) 
+               WHERE id = $3 AND slip_id = $4`,
+              [qtyOut, it.remarks || null, itemId, slipId]
+            )
+          }
+        }
+      }
+
+      const { rows } = await query(`SELECT * FROM vendor_returnable_tools_slips WHERE id = $1`, [slipId])
+      const { rows: items } = await query(`SELECT * FROM vendor_returnable_tools_items WHERE slip_id = $1 ORDER BY id ASC`, [slipId])
+      if (rows[0]) rows[0].items = items
+      return res.json(rows[0])
+    }
+
+    const { rows } = await query(`UPDATE ${meta.table} SET out_at = now() WHERE id = $1 AND out_at IS NULL RETURNING *`, [slipId])
+    if (!rows.length) return res.status(404).json({ error: 'Record not found or already checked out' })
+    res.json(rows[0])
+  } catch (err) {
+    console.error('Error in /registers/:id/checkout:', err)
+    next(err)
+  }
 })
 
 router.get('/meta', authorize('gate_registers'), (req, res) => {

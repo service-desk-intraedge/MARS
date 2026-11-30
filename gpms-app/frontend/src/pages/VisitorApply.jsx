@@ -262,23 +262,19 @@ export default function VisitorApply() {
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-md sm:px-8">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white font-black text-sm tracking-tighter">
-              MARS
-            </div>
             <img
-              src="https://www.mars.com/themes/custom/mars_acss/assets/images/logo-main.svg"
+              src="/mars-logo.svg"
               alt="MARS"
               className="h-8 w-auto shrink-0"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-900 text-sm sm:text-base truncate">Visitor Pass & E-Registration</span>
                 <span className="font-bold text-slate-900 text-sm sm:text-base truncate">Visitor Gate Pass</span>
                 <span className="hidden sm:inline-block rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 uppercase">
                   FORM-1839
                 </span>
               </div>
-              <p className="text-xs text-slate-500 truncate">MARS International India Pvt. Ltd. · Plant Security</p>
+              <p className="text-xs text-slate-500 truncate">MARS International India Pvt. Ltd.</p>
             </div>
           </div>
           <Link

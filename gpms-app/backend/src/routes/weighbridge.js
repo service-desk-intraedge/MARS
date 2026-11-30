@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { one, query, tx } from '../db.js'
 import { addTimeline, approverIds, audit, notify, sendEmails } from '../lib/events.js'
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js'
-import { idParam, optText, z } from '../lib/validators.js'
+import { idParam, optText, normaliseVehicle, z } from '../lib/validators.js'
 
 const router = Router()
 
@@ -104,7 +104,7 @@ router.post('/', async (req, res) => {
     const wbId = d.weighbridgeId || (await db.query('SELECT id FROM weighbridges WHERE is_active ORDER BY id LIMIT 1')).rows[0]?.id
     if (!wbId) throw badRequest('No active weighbridge configured')
 
-    const vehicleNo = (gp?.vehicle_no || d.vehicleNo || '').trim().toUpperCase()
+    const vehicleNo = normaliseVehicle(gp?.vehicle_no || d.vehicleNo || '')
     if (!vehicleNo) throw badRequest('Vehicle number is required')
 
     const { rows } = await db.query(

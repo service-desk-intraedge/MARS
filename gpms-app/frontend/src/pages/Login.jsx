@@ -8,7 +8,7 @@ import { Button, Field, Input, Modal } from '../components/ui.jsx'
 function Brand() {
   return (
     <div>
-      <img src="https://www.mars.com/themes/custom/mars_acss/assets/images/logo-main.svg" alt="MARS" className="h-9 brightness-0 invert" />
+      <img src="/mars-logo-white.svg" alt="MARS" className="h-9 w-auto" />
       <div className="mt-2 text-[11px] font-semibold tracking-wider text-white/90">GATE PASS MANAGEMENT SYSTEM</div>
     </div>
   )
@@ -27,7 +27,7 @@ function Shell({ children }) {
       <div className="flex items-center justify-center bg-white p-6">
         <div className="w-full max-w-md">
           <div className="mb-8 lg:hidden">
-            <img src="https://www.mars.com/themes/custom/mars_acss/assets/images/logo-main.svg" alt="MARS" className="h-8" />
+            <img src="/mars-logo.svg" alt="MARS" className="h-8 w-auto" />
           </div>
           {children}
         </div>

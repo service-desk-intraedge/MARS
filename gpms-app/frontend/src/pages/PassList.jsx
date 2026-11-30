@@ -168,10 +168,90 @@ export default function PassList() {
           <Loading />
         ) : (
           <>
-            <Table
-              rows={data.data}
-              onRowClick={(p) => setSelectedPassId(p.id)}
-              columns={[
+            {/* Mobile Card-Based List View (< sm) */}
+            <div className="block sm:hidden divide-y divide-slate-100">
+              {data.data.length === 0 ? (
+                <div className="px-4 py-12 text-center text-sm text-slate-400">
+                  No records found
+                </div>
+              ) : (
+                data.data.map((p, idx) => {
+                  const d = p.revisedReturnDate || p.expectedReturnDate
+                  const isOverdue = type === 'RGP' && p.gateStatus === 'Exited' && d && d < today
+
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => setSelectedPassId(p.id)}
+                      className={`p-4 active:bg-slate-100 transition cursor-pointer flex flex-col gap-2.5 ${
+                        idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'
+                      }`}
+                    >
+                      {/* Top Row: Pass No + Status Badge */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-sm text-brand-700 tracking-tight">
+                            {p.passNo}
+                          </span>
+                          {p.isDirectEntry && (
+                            <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-violet-100 text-violet-800">
+                              DIRECT
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Badge tone={p.status}>{p.status}</Badge>
+                          {p.gateStatus && p.gateStatus !== 'Pending' && (
+                            <span className="text-[10px] font-semibold text-slate-500">
+                              ({p.gateStatus})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Middle Row: Party / Destination */}
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-slate-800 truncate" title={p.partyName}>
+                          {p.partyName || '—'}
+                        </span>
+                        {p.totalValue != null && (
+                          <span className="font-bold text-slate-900 shrink-0">
+                            {inr(p.totalValue)}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Bottom Row: Requester, Vehicle & Date */}
+                      <div className="flex flex-wrap items-center justify-between gap-y-1 text-[11px] text-slate-500 pt-1 border-t border-slate-100/80">
+                        <div className="flex items-center gap-2">
+                          {p.vehicleNo && (
+                            <span className="font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">
+                              {p.vehicleNo}
+                            </span>
+                          )}
+                          <span>{p.requester?.name || '—'}</span>
+                        </div>
+                        <span>{fmtDateTime(p.createdAt)}</span>
+                      </div>
+
+                      {/* Optional Overdue Notice for RGP */}
+                      {isOverdue && (
+                        <div className="text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded flex items-center gap-1">
+                          <AlertTriangle size={11} /> Overdue {fmtDate(d)}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })
+              )}
+            </div>
+
+            {/* Desktop Table View (>= sm) */}
+            <div className="hidden sm:block">
+              <Table
+                rows={data.data}
+                onRowClick={(p) => setSelectedPassId(p.id)}
+                columns={[
                 {
                   key: 'passNo',
                   label: 'Gate Pass No.',
@@ -258,7 +338,8 @@ export default function PassList() {
                   ),
                 },
               ]}
-            />
+              />
+            </div>
 
             {/* Pagination Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 sm:px-5 text-xs text-slate-500">

@@ -64,12 +64,17 @@ export default function Users() {
   const pendingReg = allUsers.filter((u) => !u.isActive && u.selfRegistered).length
 
   const save = async () => {
+    const cleanPhone = (edit.phone || '').trim().replace(/\D/g, '')
+    if (cleanPhone && cleanPhone.length !== 10) {
+      setErrors({ phone: 'Enter a valid 10-digit mobile number' })
+      return
+    }
     const body = {
       name: edit.name,
       email: edit.email,
       role: edit.role,
       department: edit.department || null,
-      phone: edit.phone || null,
+      phone: cleanPhone || null,
       vendorId: edit.role === 'vendor' ? Number(edit.vendorId) || null : null,
       gatePermissions: edit.role === 'security' ? edit.gatePermissions || [] : [],
     }
@@ -377,11 +382,11 @@ export default function Users() {
                   />
                 </Field>
 
-                <Field label="Phone / Mobile" error={errors.phone}>
+                <Field label="Phone / Mobile" error={errors.phone} hint="10-digit mobile number">
                   <Input
-                    placeholder="+91 98765 43210"
+                    placeholder="e.g. 9876543210"
                     value={edit.phone || ''}
-                    onChange={(e) => setEdit({ ...edit, phone: e.target.value })}
+                    onChange={(e) => setEdit({ ...edit, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
                   />
                 </Field>
 

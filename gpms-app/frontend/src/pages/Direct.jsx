@@ -169,63 +169,108 @@ export default function Direct() {
             {!direct.data ? (
               <Loading />
             ) : (
-              <Table
-                compact
-                rows={direct.data.data}
-                empty="No direct entries created yet"
-                onRowClick={(p) => setSelectedPassId(p.id)}
-                columns={[
-                  {
-                    key: 'passNo',
-                    label: 'Pass No.',
-                    render: (p) => (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setSelectedPassId(p.id)
-                        }}
-                        className="font-mono text-xs font-bold text-brand-600 hover:text-brand-800 hover:underline cursor-pointer text-left whitespace-nowrap"
+              <>
+                {/* Mobile Card-Based List View (< sm) */}
+                <div className="block sm:hidden divide-y divide-slate-100">
+                  {direct.data.data.length === 0 ? (
+                    <div className="px-4 py-8 text-center text-sm text-slate-400">
+                      No direct entries created yet
+                    </div>
+                  ) : (
+                    direct.data.data.map((p, idx) => (
+                      <div
+                        key={p.id}
+                        onClick={() => setSelectedPassId(p.id)}
+                        className={`p-4 active:bg-slate-100 transition cursor-pointer flex flex-col gap-2 ${
+                          idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'
+                        }`}
                       >
-                        {p.passNo}
-                      </button>
-                    ),
-                  },
-                  {
-                    key: 'party',
-                    label: 'Party / Description',
-                    render: (p) => (
-                      <div className="max-w-[140px] truncate leading-tight">
-                        <span className="font-medium text-slate-900 text-xs">{p.partyName || '—'}</span>
-                        <div className="text-[10px] text-slate-400">{p.typeLabel}</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-bold text-brand-600">
+                            {p.passNo}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-purple-700 border border-purple-200">
+                            DIRECT
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-slate-900 truncate">
+                            {p.partyName || '—'}
+                          </span>
+                          <span className="text-[11px] text-slate-500 shrink-0">
+                            {p.typeLabel}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100/80">
+                          <span>By: {p.requester?.name || '—'}</span>
+                          <span>{fmtDateTime(p.createdAt)}</span>
+                        </div>
                       </div>
-                    )
-                  },
-                  {
-                    key: 'requester',
-                    label: 'Created by',
-                    render: (p) => (
-                      <span className="text-xs text-slate-700 whitespace-nowrap">{p.requester?.name || '—'}</span>
-                    )
-                  },
-                  {
-                    key: 'createdAt',
-                    label: 'Date / Time',
-                    render: (p) => (
-                      <span className="text-[11px] text-slate-500 whitespace-nowrap">{fmtDateTime(p.createdAt)}</span>
-                    )
-                  },
-                  {
-                    key: 'tag',
-                    label: 'Status',
-                    render: (p) => (
-                      <span className="inline-flex items-center gap-1 rounded bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-purple-700 border border-purple-200">
-                        DIRECT
-                      </span>
-                    )
-                  },
-                ]}
-              />
+                    ))
+                  )}
+                </div>
+
+                {/* Desktop Table View (>= sm) */}
+                <div className="hidden sm:block">
+                  <Table
+                    compact
+                    rows={direct.data.data}
+                    empty="No direct entries created yet"
+                    onRowClick={(p) => setSelectedPassId(p.id)}
+                    columns={[
+                      {
+                        key: 'passNo',
+                        label: 'Pass No.',
+                        render: (p) => (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSelectedPassId(p.id)
+                            }}
+                            className="font-mono text-xs font-bold text-brand-600 hover:text-brand-800 hover:underline cursor-pointer text-left whitespace-nowrap"
+                          >
+                            {p.passNo}
+                          </button>
+                        ),
+                      },
+                      {
+                        key: 'party',
+                        label: 'Party / Description',
+                        render: (p) => (
+                          <div className="max-w-[140px] truncate leading-tight">
+                            <span className="font-medium text-slate-900 text-xs">{p.partyName || '—'}</span>
+                            <div className="text-[10px] text-slate-400">{p.typeLabel}</div>
+                          </div>
+                        )
+                      },
+                      {
+                        key: 'requester',
+                        label: 'Created by',
+                        render: (p) => (
+                          <span className="text-xs text-slate-700 whitespace-nowrap">{p.requester?.name || '—'}</span>
+                        )
+                      },
+                      {
+                        key: 'createdAt',
+                        label: 'Date / Time',
+                        render: (p) => (
+                          <span className="text-[11px] text-slate-500 whitespace-nowrap">{fmtDateTime(p.createdAt)}</span>
+                        )
+                      },
+                      {
+                        key: 'tag',
+                        label: 'Status',
+                        render: (p) => (
+                          <span className="inline-flex items-center gap-1 rounded bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-purple-700 border border-purple-200">
+                            DIRECT
+                          </span>
+                        )
+                      },
+                    ]}
+                  />
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -246,55 +291,96 @@ export default function Direct() {
             {!deleted.data ? (
               <Loading />
             ) : (
-              <Table
-                compact
-                rows={deleted.data.data}
-                empty="No deleted passes in audit log"
-                onRowClick={(p) => setSelectedPassId(p.id)}
-                columns={[
-                  {
-                    key: 'passNo',
-                    label: 'Pass No.',
-                    render: (p) => (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setSelectedPassId(p.id)
-                        }}
-                        className="font-mono text-xs font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer text-left whitespace-nowrap"
+              <>
+                {/* Mobile Card-Based List View (< sm) */}
+                <div className="block sm:hidden divide-y divide-slate-100">
+                  {deleted.data.data.length === 0 ? (
+                    <div className="px-4 py-8 text-center text-sm text-slate-400">
+                      No deleted passes in audit log
+                    </div>
+                  ) : (
+                    deleted.data.data.map((p, idx) => (
+                      <div
+                        key={p.id}
+                        onClick={() => setSelectedPassId(p.id)}
+                        className={`p-4 active:bg-slate-100 transition cursor-pointer flex flex-col gap-2 ${
+                          idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'
+                        }`}
                       >
-                        {p.passNo}
-                      </button>
-                    ),
-                  },
-                  {
-                    key: 'deletedAt',
-                    label: 'Deleted At',
-                    render: (p) => (
-                      <span className="text-[11px] text-slate-500 whitespace-nowrap">{fmtDateTime(p.deletedAt)}</span>
-                    )
-                  },
-                  {
-                    key: 'deleteReason',
-                    label: 'Mandatory Audit Reason',
-                    render: (p) => (
-                      <div className="max-w-[200px] truncate text-xs text-slate-700 font-medium" title={p.deleteReason}>
-                        {p.deleteReason || '—'}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-bold text-rose-600">
+                            {p.passNo}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 border border-rose-200">
+                            VOID
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-700 font-medium bg-rose-50/40 rounded-lg p-2 border border-rose-100">
+                          <span className="text-[10px] text-slate-400 block uppercase tracking-wider font-semibold">Audit Reason:</span>
+                          <span className="line-clamp-2">{p.deleteReason || '—'}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100/80">
+                          <span>Deleted:</span>
+                          <span>{fmtDateTime(p.deletedAt)}</span>
+                        </div>
                       </div>
-                    )
-                  },
-                  {
-                    key: 'tag',
-                    label: 'Status',
-                    render: () => (
-                      <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 border border-rose-200">
-                        VOID
-                      </span>
-                    )
-                  }
-                ]}
-              />
+                    ))
+                  )}
+                </div>
+
+                {/* Desktop Table View (>= sm) */}
+                <div className="hidden sm:block">
+                  <Table
+                    compact
+                    rows={deleted.data.data}
+                    empty="No deleted passes in audit log"
+                    onRowClick={(p) => setSelectedPassId(p.id)}
+                    columns={[
+                      {
+                        key: 'passNo',
+                        label: 'Pass No.',
+                        render: (p) => (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSelectedPassId(p.id)
+                            }}
+                            className="font-mono text-xs font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer text-left whitespace-nowrap"
+                          >
+                            {p.passNo}
+                          </button>
+                        ),
+                      },
+                      {
+                        key: 'deletedAt',
+                        label: 'Deleted At',
+                        render: (p) => (
+                          <span className="text-[11px] text-slate-500 whitespace-nowrap">{fmtDateTime(p.deletedAt)}</span>
+                        )
+                      },
+                      {
+                        key: 'deleteReason',
+                        label: 'Mandatory Audit Reason',
+                        render: (p) => (
+                          <div className="max-w-[200px] truncate text-xs text-slate-700 font-medium" title={p.deleteReason}>
+                            {p.deleteReason || '—'}
+                          </div>
+                        )
+                      },
+                      {
+                        key: 'tag',
+                        label: 'Status',
+                        render: () => (
+                          <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 border border-rose-200">
+                            VOID
+                          </span>
+                        )
+                      }
+                    ]}
+                  />
+                </div>
+              </>
             )}
           </div>
         </div>

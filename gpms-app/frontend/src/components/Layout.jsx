@@ -64,12 +64,29 @@ export default function Layout() {
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('gpms_sidebar_collapsed') === 'true'
+    } catch {
+      return false
+    }
+  })
   const [bell, setBell] = useState(false)
   const [menu, setMenu] = useState(false)
   const [switchGate, setSwitchGate] = useState(false)
   const { setSearchQuery } = useAuth()
   const [q, setQ] = useState('')
   const notes = useApi('/notifications')
+
+  const toggleSidebar = () => {
+    setCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('gpms_sidebar_collapsed', String(next))
+      } catch {}
+      return next
+    })
+  }
 
   // Keep setSearchQuery updated when user types
   const handleQueryChange = (val) => {
@@ -140,41 +157,86 @@ export default function Layout() {
 
   const sidebar = (
     <nav className="flex h-full flex-col bg-navy-900 text-slate-300">
-      <div className="flex flex-col items-start px-5 py-5">
-        <img src="https://www.mars.com/themes/custom/mars_acss/assets/images/logo-main.svg" alt="MARS" className="h-9 w-auto brightness-0 invert" />
-        <div className="mt-1 pl-[2px] text-[10px] tracking-widest font-semibold text-slate-400 uppercase">Gate Pass <br />Management System</div>
+      <div className="flex flex-col items-start px-5 py-5 border-b border-white/5">
+        <img src="/mars-logo-white.svg" alt="MARS" className="h-8 w-auto" />
+        <div className="mt-1.5 pl-[2px] text-[10px] tracking-wider font-semibold text-slate-400 uppercase">
+          Gate Pass Management System
+        </div>
       </div>
-      <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-6">
+      <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4 no-scrollbar">
         {NAV.map((sec) => {
           const items = sec.items.filter((i) => can(i.id))
           if (!items.length) return null
           return (
             <div key={sec.group}>
-              <div className="px-3 pb-1.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">{sec.group}</div>
-              {items.map(({ to, label, icon: Icon }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={to === '/'}
-                  onClick={() => setOpen(false)}
-                  className={({ isActive }) =>
-                    `flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${isActive ? 'bg-brand-600 text-white' : 'hover:bg-white/5 hover:text-white'}`
-                  }
-                >
-                  <Icon size={16} /> {label}
-                </NavLink>
-              ))}
+              <div className="px-3 pb-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">{sec.group}</div>
+              <div className="space-y-0.5">
+                {items.map(({ to, label, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={to === '/'}
+                    onClick={() => setOpen(false)}
+                    className={({ isActive }) =>
+                      `group flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium transition-all ${
+                        isActive
+                          ? 'bg-white/10 text-white font-semibold shadow-xs border border-white/10'
+                          : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                      }`
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <Icon size={16} className={`shrink-0 transition-colors ${isActive ? 'text-indigo-400' : 'text-slate-400 group-hover:text-slate-200'}`} />
+                        <span className="truncate">{label}</span>
+                      </>
+                    )}
+                  </NavLink>
+                ))}
+              </div>
             </div>
           )
         })}
         <div>
-          <div className="px-3 pb-1.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">Account</div>
-          <NavLink to="/notifications" onClick={() => setOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm ${isActive ? 'bg-brand-600 text-white' : 'hover:bg-white/5 hover:text-white'}`}>
-            <Bell size={16} /> Notifications
-          </NavLink>
-          <NavLink to="/profile" onClick={() => setOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm ${isActive ? 'bg-brand-600 text-white' : 'hover:bg-white/5 hover:text-white'}`}>
-            <UserCircle size={16} /> My Profile
-          </NavLink>
+          <div className="px-3 pb-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">Account</div>
+          <div className="space-y-0.5">
+            <NavLink
+              to="/notifications"
+              onClick={() => setOpen(false)}
+              className={({ isActive }) =>
+                `group flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium transition-all ${
+                  isActive
+                    ? 'bg-white/10 text-white font-semibold shadow-xs border border-white/10'
+                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                }`
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <Bell size={16} className={`shrink-0 transition-colors ${isActive ? 'text-indigo-400' : 'text-slate-400 group-hover:text-slate-200'}`} />
+                  <span className="truncate">Notifications</span>
+                </>
+              )}
+            </NavLink>
+            <NavLink
+              to="/profile"
+              onClick={() => setOpen(false)}
+              className={({ isActive }) =>
+                `group flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium transition-all ${
+                  isActive
+                    ? 'bg-white/10 text-white font-semibold shadow-xs border border-white/10'
+                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                }`
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <UserCircle size={16} className={`shrink-0 transition-colors ${isActive ? 'text-indigo-400' : 'text-slate-400 group-hover:text-slate-200'}`} />
+                  <span className="truncate">My Profile</span>
+                </>
+              )}
+            </NavLink>
+          </div>
         </div>
       </div>
     </nav>
@@ -182,87 +244,155 @@ export default function Layout() {
 
   return (
     <div className="flex min-h-screen">
-      <aside className="no-print fixed inset-y-0 left-0 hidden w-60 lg:block">{sidebar}</aside>
+      {/* Desktop Sidebar with Collapse Support */}
+      <aside
+        className={`no-print fixed inset-y-0 left-0 hidden lg:block transition-all duration-300 z-30 ${
+          collapsed ? '-translate-x-full w-60' : 'translate-x-0 w-60'
+        }`}
+      >
+        {sidebar}
+      </aside>
+
+      {/* Mobile Drawer */}
       {open && (
-        <div className="no-print fixed inset-0 z-30 lg:hidden" onClick={() => setOpen(false)}>
-          <div className="absolute inset-0 bg-slate-900/50" />
-          <aside className="relative h-full w-64" onClick={(e) => e.stopPropagation()}>
+        <div className="no-print fixed inset-0 z-40 lg:hidden" onClick={() => setOpen(false)}>
+          <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-xs" />
+          <aside className="relative h-full w-64 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             {sidebar}
           </aside>
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-60 overflow-x-hidden max-w-full">
-        <header className="no-print sticky top-0 z-20 flex items-center gap-3 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur sm:px-6">
-          <button className="rounded p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden" onClick={() => setOpen(true)}>
-            <Menu size={20} />
-          </button>
-          {user.role !== 'security' ? (
-            <form onSubmit={search} className="relative hidden max-w-sm flex-1 sm:block">
-              <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
-              <input
-                value={q}
-                onChange={(e) => handleQueryChange(e.target.value)}
-                placeholder={searchPlaceholder}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-sm focus:border-brand-500 focus:bg-white focus:outline-none"
+      <div
+        className={`flex min-w-0 flex-1 flex-col max-w-full transition-all duration-300 ${
+          collapsed ? 'lg:pl-0' : 'lg:pl-60'
+        }`}
+      >
+        <header className="no-print sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md shadow-xs">
+          {/* Top Row: Menu Button, Logo, and Profile/Notifications */}
+          <div className="flex items-center gap-3 px-4 py-2.5 sm:px-6">
+            {/* Universal Menu Button to toggle/collapse sidebar */}
+            <button
+              type="button"
+              onClick={() => {
+                if (window.innerWidth < 1024) {
+                  setOpen(!open)
+                } else {
+                  toggleSidebar()
+                }
+              }}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition shadow-2xs cursor-pointer"
+              title={collapsed ? 'Open Navigation Menu' : 'Collapse Navigation Menu'}
+            >
+              <Menu size={16} />
+              <span>Menu</span>
+            </button>
+
+            {/* Persistent MARS Brand Logo in Header when sidebar is collapsed (or on mobile) */}
+            <div className={`items-center gap-2 transition-all ${collapsed ? 'flex' : 'flex lg:hidden'}`}>
+              <img
+                src="/mars-logo.svg"
+                alt="MARS"
+                className="h-6 w-auto"
               />
-            </form>
-          ) : (
-            <div className="flex-1 flex items-center gap-2">
-              {activeGate && <span className="rounded-full bg-brand-50 px-3 py-1 text-xs text-brand-700 font-semibold">{activeGate} Active</span>}
+              <span className="hidden sm:inline-block text-[10px] font-bold tracking-wider text-slate-400 uppercase border-l border-slate-200 pl-2">
+                Gate Pass Management
+              </span>
             </div>
-          )}
-          <div className="ml-auto flex items-center gap-2">
-            <div className="relative">
-              <button className="relative rounded-lg p-2 text-slate-600 hover:bg-slate-100" onClick={() => { setBell(!bell); setMenu(false) }}>
-                <Bell size={18} />
-                {unread > 0 && <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">{unread}</span>}
-              </button>
-              {bell && (
-                <div className="absolute right-0 mt-2 w-80 rounded-xl border border-slate-200 bg-white shadow-lg">
-                  <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
-                    <span className="text-sm font-semibold">Notifications</span>
-                    <button className="text-xs text-brand-600 hover:underline" onClick={markAllRead}>Mark all read</button>
+
+            {/* Desktop Search Bar (Inline in top row on screens >= sm) */}
+            {user.role !== 'security' ? (
+              <form onSubmit={search} className="relative hidden max-w-sm flex-1 sm:block ml-2">
+                <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={q}
+                  onChange={(e) => handleQueryChange(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-9 text-xs focus:border-brand-500 focus:bg-white focus:outline-none"
+                />
+              </form>
+            ) : (
+              <div className="hidden sm:flex flex-1 items-center gap-2 ml-2">
+                {activeGate && <span className="rounded-full bg-brand-50 px-3 py-1 text-xs text-brand-700 font-semibold">{activeGate} Active</span>}
+              </div>
+            )}
+
+            {/* Right Profile & Notifications Icons */}
+            <div className="ml-auto flex items-center gap-2">
+              <div className="relative">
+                <button className="relative rounded-lg p-2 text-slate-600 hover:bg-slate-100" onClick={() => { setBell(!bell); setMenu(false) }}>
+                  <Bell size={18} />
+                  {unread > 0 && <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">{unread}</span>}
+                </button>
+                {bell && (
+                  <div className="absolute right-0 mt-2 w-80 rounded-xl border border-slate-200 bg-white shadow-lg z-50">
+                    <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
+                      <span className="text-sm font-semibold">Notifications</span>
+                      <button className="text-xs text-brand-600 hover:underline" onClick={markAllRead}>Mark all read</button>
+                    </div>
+                    <div className="max-h-80 overflow-y-auto">
+                      {myNotes.length === 0 && <div className="p-6 text-center text-sm text-slate-400">You're all caught up</div>}
+                      {myNotes.slice(0, 8).map((n) => (
+                        <button key={n.id} onClick={() => openNote(n)} className={`block w-full border-b border-slate-50 px-4 py-2.5 text-left text-sm hover:bg-slate-50 ${n.isRead ? 'text-slate-500' : 'bg-brand-50/50 text-slate-800'}`}>
+                          {n.message}
+                          <div className="text-xs text-slate-400">{fmtDateTime(n.at)}</div>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="max-h-80 overflow-y-auto">
-                    {myNotes.length === 0 && <div className="p-6 text-center text-sm text-slate-400">You're all caught up</div>}
-                    {myNotes.slice(0, 8).map((n) => (
-                      <button key={n.id} onClick={() => openNote(n)} className={`block w-full border-b border-slate-50 px-4 py-2.5 text-left text-sm hover:bg-slate-50 ${n.isRead ? 'text-slate-500' : 'bg-brand-50/50 text-slate-800'}`}>
-                        {n.message}
-                        <div className="text-xs text-slate-400">{fmtDateTime(n.at)}</div>
-                      </button>
-                    ))}
+                )}
+              </div>
+              <div className="relative">
+                <button className="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-slate-100" onClick={() => { setMenu(!menu); setBell(false) }}>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white">
+                    {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
                   </div>
-                </div>
-              )}
-            </div>
-            <div className="relative">
-              <button className="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-slate-100" onClick={() => { setMenu(!menu); setBell(false) }}>
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white">
-                  {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
-                </div>
-                <div className="hidden text-left leading-tight sm:block">
-                  <div className="text-sm font-semibold text-slate-800">{user.name}</div>
-                  <div className="text-xs text-slate-500">{ROLE_LABELS[user.role]}</div>
-                </div>
-              </button>
-              {menu && (
-                <div className="absolute right-0 mt-2 w-56 rounded-xl border border-slate-200 bg-white py-1 shadow-lg" onClick={() => setMenu(false)}>
-                  <button className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50" onClick={() => navigate('/profile')}>
-                    <UserCircle size={15} /> My Profile
-                  </button>
-                  {user.role === 'security' && (
-                    <button className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50" onClick={() => { setSwitchGate(true) }}>
-                      <DoorOpen size={15} /> Switch Gate
+                  <div className="hidden text-left leading-tight sm:block">
+                    <div className="text-sm font-semibold text-slate-800">{user.name}</div>
+                    <div className="text-xs text-slate-500">{ROLE_LABELS[user.role]}</div>
+                  </div>
+                </button>
+                {menu && (
+                  <div className="absolute right-0 mt-2 w-56 rounded-xl border border-slate-200 bg-white py-1 shadow-lg z-50" onClick={() => setMenu(false)}>
+                    <button className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50" onClick={() => navigate('/profile')}>
+                      <UserCircle size={15} /> My Profile
                     </button>
-                  )}
-                  <button className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50" onClick={() => { logout(); navigate('/login') }}>
-                    <LogOut size={15} /> Sign out
-                  </button>
-                </div>
-              )}
+                    {user.role === 'security' && (
+                      <button className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50" onClick={() => { setSwitchGate(true) }}>
+                        <DoorOpen size={15} /> Switch Gate
+                      </button>
+                    )}
+                    <button className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50" onClick={() => { logout(); navigate('/login') }}>
+                      <LogOut size={15} /> Sign out
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
+
+          {/* Mobile Search Row: Positioned below top bar on mobile screens (< sm) */}
+          {user.role !== 'security' ? (
+            <div className="px-4 pb-2.5 pt-0.5 sm:hidden border-t border-slate-100 bg-slate-50/50">
+              <form onSubmit={search} className="relative w-full">
+                <Search size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={q}
+                  onChange={(e) => handleQueryChange(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pr-3 pl-9 text-xs focus:border-brand-500 focus:outline-none shadow-2xs"
+                />
+              </form>
+            </div>
+          ) : (
+            activeGate && (
+              <div className="px-4 pb-2 pt-1 sm:hidden border-t border-slate-100 bg-slate-50/50">
+                <span className="rounded-full bg-brand-50 px-3 py-0.5 text-[11px] text-brand-700 font-semibold inline-block">
+                  {activeGate} Active
+                </span>
+              </div>
+            )
+          )}
         </header>
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <Outlet />

@@ -48,7 +48,25 @@ const FIELD_STEP = {
   directReason: 4
 }
 
-const VEHICLE_RE = /^[A-Z]{2}-?\d{1,2}-?[A-Z]{0,3}-?\d{3,4}$/i
+export const VEHICLE_RE = /^[A-Z]{2}-?\d{1,2}-?[A-Z]{0,3}-?\d{1,4}$/i
+
+export function isValidVehicleNumber(v) {
+  if (!v) return false
+  const clean = String(v).toUpperCase().replace(/[^A-Z0-9]/g, '')
+  return /^([A-Z]{2})(\d{1,2})([A-Z]{0,3})(\d{1,4})$/.test(clean)
+}
+
+export function formatVehicleNumber(v) {
+  if (!v) return v
+  const clean = String(v).toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const m = clean.match(/^([A-Z]{2})(\d{1,2})([A-Z]{0,3})(\d{1,4})$/)
+  if (!m) return String(v).trim().toUpperCase()
+  const state = m[1]
+  const rto = m[2].padStart(2, '0')
+  const series = m[3]
+  const num = m[4].padStart(4, '0')
+  return series ? `${state}-${rto}-${series}-${num}` : `${state}-${rto}-${num}`
+}
 const MAX_MB = 5
 const emptyItem = { materialId: '', description: '', uom: 'Nos', quantity: '', approxValue: '', remarks: '' }
 
@@ -156,7 +174,7 @@ export default function PassForm() {
       })
     if (n === 2 && type !== 'STORE') {
       if (!f.vehicleNo.trim()) e.vehicleNo = 'Vehicle number is required'
-      else if (!VEHICLE_RE.test(f.vehicleNo.trim())) e.vehicleNo = 'Format e.g. TS-12-AB-3345'
+      else if (!isValidVehicleNumber(f.vehicleNo.trim())) e.vehicleNo = 'Invalid vehicle format. Please enter a valid registration number (e.g. TS-12-AB-3345)'
     }
     if (n === 4 && direct && !reason.trim()) e.directReason = 'A mandatory explanation is required for direct entry audit logs'
     setErrors(e)
@@ -527,7 +545,12 @@ export default function PassForm() {
         {step === 2 && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Vehicle Registration No." required={type !== 'STORE'} error={errors.vehicleNo} hint="Format: TS-12-AB-3345">
-              <Input placeholder="e.g. TS-12-AB-3345" value={f.vehicleNo} onChange={(e) => set('vehicleNo', e.target.value.toUpperCase())} />
+              <Input
+                placeholder="e.g. TS-12-AB-3345"
+                value={f.vehicleNo}
+                onChange={(e) => set('vehicleNo', e.target.value.toUpperCase())}
+                onBlur={(e) => set('vehicleNo', formatVehicleNumber(e.target.value))}
+              />
             </Field>
             <Field label="Driver / Carrier Name">
               <Input placeholder="Driver full name..." value={f.driverName} onChange={(e) => set('driverName', e.target.value)} />

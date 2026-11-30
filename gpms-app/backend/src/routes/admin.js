@@ -29,7 +29,7 @@ const userSchema = z
     email: z.email().trim(),
     role: z.enum(['requester', 'vendor', 'approver', 'security', 'store', 'admin']),
     department: optText(100),
-    phone: optText(30),
+    phone: z.string().trim().regex(/^\d{10}$/, 'Enter a 10-digit mobile number').optional().nullable().or(z.literal('').transform(() => null)),
     vendorId: z.coerce.number().int().positive().optional().nullable(),
     gatePermissions: z.array(z.string()).optional(),
   })

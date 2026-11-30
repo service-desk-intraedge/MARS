@@ -31,9 +31,9 @@ export function Card({ title, actions, children, className = '', pad = true }) {
   return (
     <div className={`print-area min-w-0 rounded-2xl border border-slate-200/60 bg-white shadow-sm shadow-slate-200/50 ${className}`}>
       {(title || actions) && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-4 border-b border-slate-100 px-4 py-3 sm:px-6 sm:py-4">
-          {title && <h2 className="text-sm sm:text-base font-semibold tracking-tight text-slate-800 shrink-0">{title}</h2>}
-          {actions && <div className="min-w-0">{actions}</div>}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 border-b border-slate-100 px-4 py-3 sm:px-6 sm:py-4">
+          {title && <div className="min-w-0 text-sm sm:text-base font-semibold tracking-tight text-slate-800 break-words">{title}</div>}
+          {actions && <div className="min-w-0 flex-wrap shrink-0">{actions}</div>}
         </div>
       )}
       <div className={pad ? 'p-4 sm:p-6' : ''}>{children}</div>
@@ -91,7 +91,7 @@ export function Badge({ children, tone }) {
 
 export function Field({ label, required, hint, error, children, className = '' }) {
   return (
-    <label className={`block ${className}`}>
+    <label className={`block min-w-0 max-w-full ${className}`}>
       <span className="mb-1 block text-xs font-medium text-slate-600">
         {label} {required && <span className="text-rose-500">*</span>}
       </span>
@@ -102,7 +102,7 @@ export function Field({ label, required, hint, error, children, className = '' }
 }
 
 const inputCls =
-  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10 focus:outline-none transition-all read-only:bg-slate-50/50 read-only:text-slate-500 disabled:bg-slate-50/50 disabled:cursor-not-allowed'
+  'w-full min-w-0 max-w-full box-border rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10 focus:outline-none transition-all read-only:bg-slate-50/50 read-only:text-slate-500 disabled:bg-slate-50/50 disabled:cursor-not-allowed'
 
 export const Input = ({ className = '', ...props }) => <input className={`${inputCls} ${className}`} {...props} />
 export const Textarea = ({ className = '', ...props }) => <textarea className={`${inputCls} ${className}`} rows={3} {...props} />
@@ -151,11 +151,11 @@ export function Table({ columns, rows, empty = 'No records found', onRowClick, r
               </td>
             </tr>
           )}
-          {rows.map((r) => (
+          {rows.map((r, idx) => (
             <tr
               key={r[rowKey]}
               onClick={onRowClick ? () => onRowClick(r) : undefined}
-              className={`transition-colors ${onRowClick ? 'cursor-pointer hover:bg-slate-50/80' : ''}`}
+              className={`transition-colors ${idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'} ${onRowClick ? 'cursor-pointer hover:bg-brand-50/40' : ''}`}
             >
               {columns.map((c) => (
                 <td key={c.key} className={`${padTd} align-middle ${c.className || ''}`}>
@@ -173,18 +173,18 @@ export function Table({ columns, rows, empty = 'No records found', onRowClick, r
 export function Modal({ open, title, onClose, children, footer, wide, hideClose }) {
   if (!open) return null
   return (
-    <div className="no-print fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
-      <div className={`max-h-[90vh] w-full overflow-auto rounded-xl bg-white shadow-xl ${wide ? 'max-w-3xl' : 'max-w-lg'}`} onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-          <h3 className="font-semibold text-slate-900">{title}</h3>
+    <div className="no-print fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-3 sm:p-4" onClick={onClose}>
+      <div className={`flex flex-col max-h-[90vh] w-full rounded-2xl bg-white shadow-xl ${wide ? 'max-w-3xl' : 'max-w-lg'} overflow-hidden`} onClick={(e) => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b border-slate-100 bg-white/95 px-5 py-3.5 backdrop-blur-sm">
+          <h3 className="font-semibold text-slate-900 pr-2 truncate">{title}</h3>
           {!hideClose && (
-            <button onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+            <button onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition">
               <X size={18} />
             </button>
           )}
         </div>
-        <div className="p-5">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">{footer}</div>}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5">{children}</div>
+        {footer && <div className="sticky bottom-0 z-10 shrink-0 border-t border-slate-100 bg-white/95 px-5 py-3 backdrop-blur-sm">{footer}</div>}
       </div>
     </div>
   )
