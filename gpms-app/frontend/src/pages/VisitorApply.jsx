@@ -720,9 +720,10 @@ export default function VisitorApply() {
               <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-black aspect-video flex items-center justify-center shadow-xs">
                 <video
                   ref={videoRef}
-                  src="/safety_induction.mp4"
+                  src="/Training_video.mov"
                   className="w-full h-full object-contain"
                   controls
+                  playsInline
                   controlsList="nodownload noplaybackrate"
                   disablePictureInPicture
                   onTimeUpdate={handleTimeUpdate}
