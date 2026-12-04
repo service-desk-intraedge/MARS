@@ -80,6 +80,7 @@ const blankForm = (type) => ({
   freightTerms: 'Paid',
   freightAmount: '',
   insurance: 'Arranged',
+  insuranceDetails: '',
   noOfPackages: '',
   poNumber: '',
   inwardDate: new Date().toISOString().slice(0, 10),
@@ -207,7 +208,15 @@ export default function PassForm() {
         files.forEach((file) => fd.append('files', file))
         await api.upload(`/gate-passes/${saved.id}/attachments`, fd).catch((err) => toast(`Saved, but attachments failed: ${err.message}`, 'error'))
       }
-      toast(existing.data ? `${saved.passNo} resubmitted for approval` : isDirect ? `${saved.passNo} created (direct entry, approved)` : `${saved.passNo} submitted — awaiting approval`)
+      toast(
+        existing.data
+          ? `${saved.passNo} resubmitted for approval`
+          : isDirect
+          ? `${saved.passNo} created (direct entry, approved)`
+          : type === 'INWARD'
+          ? `${saved.passNo} created — routed to Security`
+          : `${saved.passNo} submitted — awaiting approval`,
+      )
       navigate(`/pass/${saved.id}`)
     } catch (err) {
       setErrors(err.fields)
@@ -422,14 +431,46 @@ export default function PassForm() {
             </Field>
             <Field label="Freight Terms & Value" error={errors.freightAmount}>
               <div className="flex gap-2">
-                <div className="w-32">
-                  <Select value={f.freightTerms} onChange={(e) => set('freightTerms', e.target.value)} options={['Paid', 'To Pay']} />
+                <div className="w-36 shrink-0">
+                  <Select
+                    value={f.freightTerms}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      set('freightTerms', val)
+                      if (val === 'Not Applicable') set('freightAmount', '')
+                    }}
+                    options={['Paid', 'To Pay', 'Not Applicable']}
+                  />
                 </div>
-                <Input placeholder="Amount ₹" inputMode="decimal" value={f.freightAmount} onChange={(e) => set('freightAmount', e.target.value)} />
+                <Input
+                  placeholder={f.freightTerms === 'Not Applicable' ? 'Not Applicable' : 'Amount ₹'}
+                  inputMode="decimal"
+                  disabled={f.freightTerms === 'Not Applicable'}
+                  value={f.freightTerms === 'Not Applicable' ? '' : f.freightAmount}
+                  onChange={(e) => set('freightAmount', e.target.value)}
+                />
               </div>
             </Field>
             <Field label="Transit Insurance">
-              <Select value={f.insurance} onChange={(e) => set('insurance', e.target.value)} options={['Arranged', 'To be arranged']} />
+              <div className="flex gap-2">
+                <div className="w-40 shrink-0">
+                  <Select
+                    value={f.insurance}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      set('insurance', val)
+                      if (val === 'Not Applicable') set('insuranceDetails', '')
+                    }}
+                    options={['Arranged', 'To be arranged', 'Not Applicable']}
+                  />
+                </div>
+                <Input
+                  placeholder={f.insurance === 'Not Applicable' ? 'Not Applicable' : 'Policy / Insurance details'}
+                  disabled={f.insurance === 'Not Applicable'}
+                  value={f.insurance === 'Not Applicable' ? '' : (f.insuranceDetails || '')}
+                  onChange={(e) => set('insuranceDetails', e.target.value)}
+                />
+              </div>
             </Field>
             <Field label="Number of Packages / Cartons">
               <Input type="number" min="0" placeholder="e.g. 5" value={f.noOfPackages} onChange={(e) => set('noOfPackages', e.target.value)} />
@@ -750,7 +791,13 @@ export default function PassForm() {
             </Button>
           ) : (
             <Button onClick={submit} disabled={busy}>
-              {busy ? 'Submitting Gate Pass…' : isDirect ? 'Generate Direct Gate Pass' : 'Submit Gate Pass for Approval'}
+              {busy
+                ? 'Submitting Gate Pass…'
+                : isDirect
+                ? 'Generate Direct Gate Pass'
+                : type === 'INWARD'
+                ? 'Create'
+                : 'Submit Gate Pass for Approval'}
             </Button>
           )}
         </div>

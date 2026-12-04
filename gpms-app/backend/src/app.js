@@ -7,7 +7,7 @@ import { config } from './config.js'
 import { query } from './db.js'
 import { authenticate } from './lib/auth.js'
 import { errorHandler, notFound } from './lib/http.js'
-import { auditRouter, rolesRouter, usersRouter } from './routes/admin.js'
+import { auditRouter, rolesRouter, usersRouter, workflowsRouter } from './routes/admin.js'
 import authRouter from './routes/auth.js'
 import gatePassRouter from './routes/gatePasses.js'
 import { dashboardRouter, notificationsRouter, reportsRouter } from './routes/insights.js'
@@ -49,6 +49,7 @@ export function createApp() {
   v1.use('/masters', mastersRouter)
   v1.use('/users', usersRouter)
   v1.use('/roles', rolesRouter)
+  v1.use('/workflows', workflowsRouter)
   v1.use('/audit', auditRouter)
   v1.use('/dashboard', dashboardRouter)
   v1.use('/ai', aiRouter)

@@ -30,7 +30,24 @@ export async function notify(db, userIds, message, link) {
   return rows.map((r) => ({ to: r.email, subject: `GPMS: ${message}`, text: `${message}\n\n${config.appUrl}/#${link || '/'}` }))
 }
 
-export const approverIds = async (db) => (await db.query(`SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.code = 'approver' AND u.is_active`)).rows.map((r) => r.id)
+export const approverIds = async (db) => (await db.query(`SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.code <> 'vendor' AND u.is_active AND u.is_pass_approver = true`)).rows.map((r) => r.id)
+
+export const securityIds = async (db) => (await db.query(`SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.code = 'security' AND u.is_active`)).rows.map((r) => r.id)
+
+export async function workflowForDepartment(db, department) {
+  if (!department) return null
+  const { rows } = await db.query(`SELECT department, approver_ids, approval_mode FROM department_workflows WHERE lower(department) = lower($1)`, [department])
+  return rows[0] || null
+}
+
+export async function departmentApproverIds(db, department) {
+  const wf = await workflowForDepartment(db, department)
+  if (wf && Array.isArray(wf.approver_ids) && wf.approver_ids.length > 0) {
+    const { rows } = await db.query(`SELECT id FROM users WHERE id = ANY($1::bigint[]) AND is_active`, [wf.approver_ids])
+    if (rows.length > 0) return rows.map((r) => r.id)
+  }
+  return approverIds(db)
+}
 
 /** Fire-and-forget email delivery. Without SMTP configured, emails are logged in development. */
 export function sendEmails(mails) {

@@ -13,35 +13,71 @@ export const notificationsRouter = Router()
 dashboardRouter.get('/', async (req, res) => {
   const u = req.user
   if (!seesAll(u)) {
-    const { rows } = await query(`SELECT status, count(*)::int AS n FROM gate_passes WHERE requester_id = $1 AND deleted_at IS NULL GROUP BY status`, [u.id])
-    const c = Object.fromEntries(rows.map((r) => [r.status, r.n]))
-    return res.json({ kind: 'personal', counts: { total: rows.reduce((s, r) => s + r.n, 0), Pending: c.Pending || 0, Approved: c.Approved || 0, Rejected: c.Rejected || 0 } })
+    const { rows } = await query(
+      `SELECT gate_pass_type AS type, status, count(*)::int AS n
+         FROM gate_passes
+        WHERE requester_id = $1 AND deleted_at IS NULL
+        GROUP BY gate_pass_type, status`,
+      [u.id],
+    )
+    const counts = { total: 0, Pending: 0, Approved: 0, Rejected: 0 }
+    const byType = {}
+    for (const r of rows) {
+      counts.total += r.n
+      counts[r.status] = (counts[r.status] || 0) + r.n
+      byType[r.type] ||= { total: 0, Pending: 0, Approved: 0, Rejected: 0 }
+      byType[r.type].total += r.n
+      byType[r.type][r.status] = (byType[r.type][r.status] || 0) + r.n
+    }
+    return res.json({ kind: 'personal', counts, byType })
   }
-  const stats = await one(`
-    SELECT
+  const isAllAdmin = u.role === 'admin'
+  const canSeeAllVisitors = isAllAdmin || u.permissions.has('visitors')
+  const approverPassScopeSql = (isAllAdmin || (u.permissions.has('approvals') && u.isPassApprover)) ? 'true' : 'false'
+  const scopeParams = []
+
+  const stats = await one(
+    `SELECT
       (SELECT count(*)::int FROM gate_passes WHERE deleted_at IS NULL AND created_at >= current_date) AS passes_today,
-      (SELECT count(*)::int FROM gate_passes WHERE deleted_at IS NULL AND status = 'Pending') AS pending_passes,
-      (SELECT count(*)::int FROM visitor_gate_passes WHERE status = 'Pending') AS pending_visitors,
+      (SELECT count(*)::int FROM gate_passes WHERE deleted_at IS NULL AND status = 'Pending' AND ${approverPassScopeSql}) AS pending_passes,
+      (SELECT count(*)::int FROM visitor_gate_passes WHERE status = 'Pending'${canSeeAllVisitors ? '' : ` AND host_user_id = ${Number(u.id)}`}) AS pending_visitors,
       (SELECT count(*)::int FROM weighbridge_entries WHERE status = 'Pending') AS pending_weighments,
       (SELECT count(*)::int FROM visitor_gate_passes WHERE created_at >= current_date) AS visitors_today,
       (SELECT count(*)::int FROM visitor_gate_passes WHERE in_time IS NOT NULL AND out_time IS NULL) AS visitors_inside,
       (SELECT count(*)::int FROM gate_passes WHERE deleted_at IS NULL AND gate_status = 'AwaitingGate') AS awaiting_gate,
       (SELECT count(*)::int FROM gate_passes gp JOIN rgp_details r ON r.gate_pass_id = gp.id
-         WHERE gp.deleted_at IS NULL AND gp.gate_status = 'Exited' AND COALESCE(r.revised_return_date, r.expected_return_date) < current_date) AS rgp_overdue`)
-  const { rows: activity } = await query(`
-    SELECT d::date AS day,
-           count(gp.id) FILTER (WHERE gp.gate_pass_type = 'INWARD')::int AS inward,
-           count(gp.id) FILTER (WHERE gp.gate_pass_type = 'NRGP')::int AS nrgp,
-           count(gp.id) FILTER (WHERE gp.gate_pass_type = 'RGP')::int AS rgp,
-           count(gp.id) FILTER (WHERE gp.gate_pass_type = 'SCRAP')::int AS scrap
-      FROM generate_series(current_date - 6, current_date, interval '1 day') d
-      LEFT JOIN gate_passes gp ON gp.deleted_at IS NULL AND gp.created_at >= d AND gp.created_at < d + interval '1 day'
-     GROUP BY d ORDER BY d`)
+         WHERE gp.deleted_at IS NULL AND gp.gate_status = 'Exited' AND COALESCE(r.revised_return_date, r.expected_return_date) < current_date) AS rgp_overdue`,
+    scopeParams,
+  )
+  const [{ rows: activity }, { rows: typeBreakdown }] = await Promise.all([
+    query(`
+      SELECT d::date AS day,
+             count(gp.id) FILTER (WHERE gp.gate_pass_type = 'INWARD')::int AS inward,
+             count(gp.id) FILTER (WHERE gp.gate_pass_type = 'NRGP')::int AS nrgp,
+             count(gp.id) FILTER (WHERE gp.gate_pass_type = 'RGP')::int AS rgp,
+             count(gp.id) FILTER (WHERE gp.gate_pass_type = 'SCRAP')::int AS scrap
+        FROM generate_series(current_date - 6, current_date, interval '1 day') d
+        LEFT JOIN gate_passes gp ON gp.deleted_at IS NULL AND gp.created_at >= d AND gp.created_at < d + interval '1 day'
+       GROUP BY d ORDER BY d`),
+    query(
+      `SELECT gate_pass_type AS type,
+              count(*) FILTER (WHERE created_at >= current_date)::int AS today,
+              count(*) FILTER (WHERE status = 'Pending' AND ${approverPassScopeSql})::int AS pending,
+              count(*) FILTER (WHERE gate_status = 'AwaitingGate')::int AS awaiting_gate
+         FROM gate_passes
+        WHERE deleted_at IS NULL
+        GROUP BY gate_pass_type`,
+      scopeParams,
+    ),
+  ])
+  const todayByType = Object.fromEntries(typeBreakdown.map((r) => [r.type, r.today]))
+  const pendingByType = Object.fromEntries(typeBreakdown.map((r) => [r.type, r.pending]))
+  const awaitingByType = Object.fromEntries(typeBreakdown.map((r) => [r.type, r.awaiting_gate]))
   res.json({
     kind: 'operational',
     stats: {
       passesToday: stats.passes_today,
-      pendingApprovals: stats.pending_passes + stats.pending_visitors + stats.pending_weighments,
+      pendingApprovals: stats.pending_passes + stats.pending_visitors,
       pendingPasses: stats.pending_passes,
       pendingVisitors: stats.pending_visitors,
       pendingWeighments: stats.pending_weighments,
@@ -49,6 +85,9 @@ dashboardRouter.get('/', async (req, res) => {
       visitorsInside: stats.visitors_inside,
       awaitingGate: stats.awaiting_gate,
       rgpOverdue: stats.rgp_overdue,
+      todayByType,
+      pendingByType,
+      awaitingByType,
     },
     activity: activity.map((a) => ({ day: a.day, inward: a.inward, nrgp: a.nrgp, rgp: a.rgp, scrap: a.scrap })),
   })

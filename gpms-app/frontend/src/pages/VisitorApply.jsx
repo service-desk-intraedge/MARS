@@ -16,7 +16,10 @@ import {
   ArrowLeft,
   Sparkles,
   ShieldCheck,
-  Info
+  Info,
+  Search,
+  ChevronDown,
+  X
 } from 'lucide-react'
 import { api } from '../api.js'
 import { Badge, Button, Card, Field, Input, Select, Textarea } from '../components/ui.jsx'
@@ -49,10 +52,65 @@ const FACTORY_CHECKLIST = [
   { key: 'emergencyEvac', label: 'In case of alarm, follow host immediately to the designated assembly point' },
 ]
 
+const INDUCTION_QUIZ = [
+  {
+    id: 'q1',
+    question: 'What must all visitors do while inside production or factory areas?',
+    options: [
+      'Walk freely without an escort',
+      'Remain escorted by their MARS host at all times and stay on designated walkways',
+      'Take photos of machinery for reference',
+    ],
+    correct: 1,
+  },
+  {
+    id: 'q2',
+    question: 'Are loose jewelry, watches, or personal photography allowed on the plant floor?',
+    options: [
+      'No — loose items and unauthorized photography are strictly prohibited',
+      'Yes, if kept in a pocket',
+      'Only during daytime shifts',
+    ],
+    correct: 0,
+  },
+  {
+    id: 'q3',
+    question: 'What should you do if an emergency evacuation alarm sounds?',
+    options: [
+      'Finish your meeting before leaving',
+      'Use the nearest elevator immediately',
+      'Follow your host immediately to the designated emergency assembly point',
+    ],
+    correct: 2,
+  },
+  {
+    id: 'q4',
+    question: 'When entering factory zones, which PPE & GMP rules apply?',
+    options: [
+      'Mandatory safety shoes, helmet, goggles, high-vis vest, and hair/beard net as required',
+      'Only casual shoes are required',
+      'PPE is optional for short visits',
+    ],
+    correct: 0,
+  },
+  {
+    id: 'q5',
+    question: 'If you have an infectious skin, eye, or respiratory illness (FORM-1839), what must you do?',
+    options: [
+      'Ignore it if symptoms are mild',
+      'Declare it honestly on the health form; entry to production/food areas is restricted',
+      'Report it only after exiting the plant',
+    ],
+    correct: 1,
+  },
+]
+
 const blank = {
   name: '',
   contactNo: '',
+  visitorEmail: '',
   comingFrom: '',
+  hostUserId: '',
   hostName: '',
   purpose: 'General Visit',
   customPurpose: '',
@@ -89,7 +147,7 @@ export default function VisitorApply() {
   const [returningVisitor, setReturningVisitor] = useState(false)
   const [lookingUp, setLookingUp] = useState(false)
 
-  // Video induction tracking
+  // Video induction tracking & quiz
   const videoRef = useRef(null)
   const [videoWatched, setVideoWatched] = useState(false)
   const [videoProgress, setVideoProgress] = useState(0)
@@ -97,8 +155,40 @@ export default function VisitorApply() {
   const [duration, setDuration] = useState(0)
   const maxTimeWatchedRef = useRef(0)
 
+  const [hosts, setHosts] = useState([])
+  const [hostSearch, setHostSearch] = useState('')
+  const [hostDropdownOpen, setHostDropdownOpen] = useState(false)
+  const hostBoxRef = useRef(null)
+  const [quizAnswers, setQuizAnswers] = useState({})
+  const [quizChecked, setQuizChecked] = useState(false)
+  const [quizPassed, setQuizPassed] = useState(false)
+
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }))
   const anyYes = QUESTIONS.some(([k]) => f.health[k] === true)
+
+  useEffect(() => {
+    api.get('/public/hosts').then((res) => setHosts(res.data || [])).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (hostBoxRef.current && !hostBoxRef.current.contains(e.target)) {
+        setHostDropdownOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [])
+
+  const filteredHosts = hosts.filter((h) => {
+    const q = hostSearch.trim().toLowerCase()
+    if (!q) return true
+    return (
+      h.name.toLowerCase().includes(q) ||
+      (h.department || '').toLowerCase().includes(q) ||
+      (h.email || '').toLowerCase().includes(q)
+    )
+  })
 
   // Auto-detect repeat visitor when 10-digit mobile number is entered
   useEffect(() => {
@@ -211,8 +301,12 @@ export default function VisitorApply() {
       setErrors((prev) => ({ ...prev, video: 'Please watch the complete safety induction video before submitting.' }))
       return
     }
+    if (!quizPassed) {
+      setErrors((prev) => ({ ...prev, quiz: 'You must score 100% on the induction questions before signing the waiver.' }))
+      return
+    }
     const er = {}
-    if (!f.gmpAcknowledged) er.gmpAcknowledged = 'You must accept the GMP and site safety guidelines'
+    if (!f.gmpAcknowledged) er.gmpAcknowledged = 'You must accept the waiver and GMP safety guidelines'
     if (!f.signatureName.trim()) er.signatureName = 'Type your full name as signature'
     else if (f.signatureName.trim().toLowerCase() !== f.name.trim().toLowerCase()) {
       er.signatureName = `Signature must match your registered name: "${f.name.trim()}"`
@@ -228,7 +322,9 @@ export default function VisitorApply() {
       const res = await api.post('/public/visitors', {
         name: f.name,
         contactNo: f.contactNo,
+        visitorEmail: f.visitorEmail?.trim() || null,
         comingFrom: f.comingFrom,
+        hostUserId: f.hostUserId ? Number(f.hostUserId) : null,
         hostName: f.hostName,
         purpose: fullPurpose,
         visitType: f.purpose,
@@ -237,6 +333,7 @@ export default function VisitorApply() {
         safetyChecklist: f.purpose === 'Factory Visit' ? f.checklist : null,
         laptopDetails: f.laptopDetails || null,
         photo: f.photo || null,
+        quizPassed: true,
         health: { ...f.health, details: f.details || null },
         gmpAcknowledged: true,
         signatureName: f.signatureName,
@@ -369,16 +466,18 @@ export default function VisitorApply() {
             <p className="mx-auto mt-4 max-w-md text-sm text-slate-600 leading-relaxed">
               {pass.status === 'Pending' && (
                 <>
-                  Your entry request has been forwarded to <strong>{f.hostName}</strong>. Please remain at the security desk — this status refreshes automatically once authorized.
+                  Your entry request has been forwarded to <strong>{f.hostName}</strong> and <strong>Gate Security</strong>. Approval by either your host or Security will authorize your entry — this status refreshes automatically.
                 </>
               )}
               {pass.status === 'Approved' && (
                 <>
-                  Your visit has been approved! Please present this confirmation screen to the security officer at Gate 1 to receive your RFID visitor badge.
+                  Your visit has been approved{pass.decidedBy ? ` by ${pass.decidedBy}` : ''}! Please present this confirmation screen to the security officer at Gate 1 to receive your RFID visitor badge.
                 </>
               )}
               {pass.status === 'Rejected' && (
-                <>Your entry request could not be authorized at this time. Please contact your host directly for assistance.</>
+                <>
+                  Your entry request could not be authorized{pass.decidedBy ? ` by ${pass.decidedBy}` : ''}.{pass.decisionRemarks ? ` Reason: "${pass.decisionRemarks}".` : ''} Please contact your host directly for assistance.
+                </>
               )}
             </p>
 
@@ -399,6 +498,9 @@ export default function VisitorApply() {
                   setF(blank)
                   setStep(1)
                   setVideoWatched(false)
+                  setQuizAnswers({})
+                  setQuizChecked(false)
+                  setQuizPassed(false)
                   maxTimeWatchedRef.current = 0
                 }}
               >
@@ -468,11 +570,113 @@ export default function VisitorApply() {
                   />
                 </Field>
 
-                <Field label="Whom to Meet (MARS Host)" required error={errors.hostName} hint="Full name of host employee">
+                <div ref={hostBoxRef} className="relative min-w-0">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">
+                    Whom to Meet (MARS Host) <span className="text-rose-500">*</span>
+                  </span>
+                  <div className="relative">
+                    <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Type to search name, dept, or email..."
+                      value={hostDropdownOpen ? hostSearch : (f.hostName ? `${f.hostName}${hosts.find((h) => String(h.id) === String(f.hostUserId))?.department ? ` — ${hosts.find((h) => String(h.id) === String(f.hostUserId)).department}` : ''}` : hostSearch)}
+                      onFocus={() => {
+                        setHostDropdownOpen(true)
+                        setHostSearch('')
+                      }}
+                      onChange={(e) => {
+                        setHostSearch(e.target.value)
+                        setHostDropdownOpen(true)
+                        if (!e.target.value) {
+                          setF((prev) => ({ ...prev, hostUserId: '', hostName: '' }))
+                        }
+                      }}
+                      className="w-full min-w-0 max-w-full box-border rounded-xl border border-slate-200 bg-white pl-9 pr-14 py-2.5 text-sm text-slate-800 shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10 focus:outline-none transition-all truncate"
+                    />
+                    <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                      {(f.hostUserId || hostSearch) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setF((prev) => ({ ...prev, hostUserId: '', hostName: '' }))
+                            setHostSearch('')
+                            setHostDropdownOpen(true)
+                          }}
+                          className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                          title="Clear host"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setHostDropdownOpen((o) => !o)}
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                        aria-label="Toggle host dropdown"
+                      >
+                        <ChevronDown size={16} className={`transition-transform ${hostDropdownOpen ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {hostDropdownOpen && (
+                    <div className="absolute left-0 right-0 z-30 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl divide-y divide-slate-100">
+                      {filteredHosts.length === 0 ? (
+                        <div className="px-3.5 py-4 text-center text-xs text-slate-400">
+                          No matching host employees found
+                        </div>
+                      ) : (
+                        filteredHosts.map((h) => {
+                          const selected = String(f.hostUserId) === String(h.id)
+                          return (
+                            <button
+                              key={h.id}
+                              type="button"
+                              onClick={() => {
+                                setF((prev) => ({
+                                  ...prev,
+                                  hostUserId: String(h.id),
+                                  hostName: h.name,
+                                }))
+                                setHostSearch('')
+                                setHostDropdownOpen(false)
+                              }}
+                              className={`w-full px-3.5 py-2.5 text-left transition-colors flex flex-col gap-0.5 ${
+                                selected ? 'bg-brand-50/70' : 'hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 min-w-0">
+                                <span className={`text-xs font-semibold truncate ${selected ? 'text-brand-700' : 'text-slate-800'}`}>
+                                  {h.name}
+                                </span>
+                                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                                  {h.department}
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-mono text-slate-400 truncate">
+                                {h.email}
+                              </span>
+                            </button>
+                          )
+                        })
+                      )}
+                    </div>
+                  )}
+
+                  {errors.hostName ? (
+                    <span className="mt-1 block text-xs text-rose-600">{errors.hostName}</span>
+                  ) : (
+                    <span className="mt-1 block text-xs text-slate-400">Type to filter or select from dropdown</span>
+                  )}
+                </div>
+
+                <Field label="Your Email Address" hint="Optional — receive approval/rejection notification via email">
                   <Input
-                    placeholder="e.g. Rajesh Kumar"
-                    value={f.hostName}
-                    onChange={(e) => set('hostName', e.target.value)}
+                    type="email"
+                    autoComplete="email"
+                    placeholder="e.g. visitor@company.com"
+                    value={f.visitorEmail}
+                    onChange={(e) => set('visitorEmail', e.target.value)}
                   />
                 </Field>
 
@@ -767,28 +971,119 @@ export default function VisitorApply() {
               {errors.video && <p className="text-xs font-semibold text-rose-600">{errors.video}</p>}
             </div>
 
-            {/* Declaration & Signature Card */}
+            {/* Safety Induction Quiz Card (Requires 100% after video) */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 shadow-2xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Safety Induction Knowledge Check</h2>
+                  <p className="text-xs text-slate-500">
+                    {!videoWatched
+                      ? 'Complete the induction video above to unlock these questions.'
+                      : 'Answer all questions correctly (100% score required) to unlock the waiver form.'}
+                  </p>
+                </div>
+                {quizPassed && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+                    <CheckCircle2 size={14} /> 100% Passed
+                  </span>
+                )}
+              </div>
+
+              <fieldset disabled={!videoWatched} className={!videoWatched ? 'opacity-40 cursor-not-allowed select-none space-y-4' : 'space-y-4'}>
+                {INDUCTION_QUIZ.map((qItem, idx) => {
+                  const chosen = quizAnswers[qItem.id]
+                  const isCorrect = chosen === qItem.correct
+                  return (
+                    <div
+                      key={qItem.id}
+                      className={`rounded-xl border p-3.5 text-xs space-y-2 ${
+                        quizChecked && !isCorrect
+                          ? 'border-rose-300 bg-rose-50/40'
+                          : quizPassed
+                          ? 'border-emerald-200 bg-emerald-50/30'
+                          : 'border-slate-200 bg-slate-50/50'
+                      }`}
+                    >
+                      <div className="font-semibold text-slate-800">
+                        {idx + 1}. {qItem.question}
+                      </div>
+                      <div className="space-y-1.5">
+                        {qItem.options.map((opt, optIdx) => (
+                          <label key={optIdx} className="flex items-start gap-2 cursor-pointer text-slate-700">
+                            <input
+                              type="radio"
+                              name={`quiz_${qItem.id}`}
+                              checked={chosen === optIdx}
+                              onChange={() => {
+                                setQuizAnswers((prev) => ({ ...prev, [qItem.id]: optIdx }))
+                                setQuizChecked(false)
+                                setQuizPassed(false)
+                              }}
+                              disabled={!videoWatched}
+                              className="mt-0.5 h-3.5 w-3.5 text-brand-600 focus:ring-brand-500"
+                            />
+                            <span>{opt}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <Button
+                    type="button"
+                    tone={quizPassed ? 'success' : 'secondary'}
+                    disabled={!videoWatched || Object.keys(quizAnswers).length < INDUCTION_QUIZ.length}
+                    onClick={() => {
+                      const correctCount = INDUCTION_QUIZ.filter((qItem) => quizAnswers[qItem.id] === qItem.correct).length
+                      setQuizChecked(true)
+                      if (correctCount === INDUCTION_QUIZ.length) {
+                        setQuizPassed(true)
+                        setErrors((prev) => ({ ...prev, quiz: undefined }))
+                      } else {
+                        setQuizPassed(false)
+                        setErrors((prev) => ({
+                          ...prev,
+                          quiz: `You scored ${correctCount}/${INDUCTION_QUIZ.length} (${Math.round((correctCount / INDUCTION_QUIZ.length) * 100)}%). 100% is required to proceed — please review highlighted questions.`,
+                        }))
+                      }
+                    }}
+                  >
+                    {quizPassed ? 'Verified (100%)' : 'Verify Answers'}
+                  </Button>
+                  <span className="text-xs text-slate-500">
+                    Answered: {Object.keys(quizAnswers).length} / {INDUCTION_QUIZ.length}
+                  </span>
+                </div>
+                {errors.quiz && <p className="text-xs font-semibold text-rose-600">{errors.quiz}</p>}
+              </fieldset>
+            </div>
+
+            {/* Waiver Form & Digital Signature Card (Unlocks after 100% quiz score) */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 shadow-2xs space-y-4">
               <div className="border-b border-slate-100 pb-3">
-                <h2 className="text-base font-bold text-slate-900">Compliance Declaration & Digital Signature</h2>
+                <h2 className="text-base font-bold text-slate-900">Safety Waiver Form & Digital Signature</h2>
                 <p className="text-xs text-slate-500">
                   {!videoWatched
-                    ? 'Watch the safety briefing video above to enable sign-off.'
-                    : 'Review the declaration and sign with your registered full name.'}
+                    ? 'Watch the safety briefing video and pass the quiz (100%) above to unlock the waiver.'
+                    : !quizPassed
+                    ? 'Score 100% on the induction questions above to unlock the waiver form.'
+                    : 'Review the safety waiver and sign with your registered full name to submit.'}
                 </p>
               </div>
 
-              <fieldset disabled={!videoWatched} className={!videoWatched ? 'opacity-40 cursor-not-allowed select-none' : ''}>
+              <fieldset disabled={!videoWatched || !quizPassed} className={!videoWatched || !quizPassed ? 'opacity-40 cursor-not-allowed select-none' : ''}>
                 <label className="flex items-start gap-3 text-xs sm:text-sm text-slate-800 leading-snug cursor-pointer">
                   <input
                     type="checkbox"
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                     checked={f.gmpAcknowledged}
                     onChange={(e) => set('gmpAcknowledged', e.target.checked)}
-                    disabled={!videoWatched}
+                    disabled={!videoWatched || !quizPassed}
                   />
                   <span>
-                    I solemnly declare that all information furnished is accurate and true. I agree to abide by MARS Good Manufacturing Practice (GMP), factory safety guidelines, and security regulations during my visit.
+                    <strong>Visitor Waiver & Declaration:</strong> I solemnly declare that all information furnished is accurate and true. I have completed the safety induction, understand the site hazards and emergency procedures, and agree to abide by MARS Good Manufacturing Practice (GMP), factory safety guidelines, and security regulations during my visit.
                   </span>
                 </label>
                 {errors.gmpAcknowledged && <p className="mt-1.5 text-xs text-rose-600 font-semibold">{errors.gmpAcknowledged}</p>}
@@ -812,7 +1107,7 @@ export default function VisitorApply() {
                       onChange={(e) => set('signatureName', e.target.value)}
                       placeholder={f.name ? `Type "${f.name}"` : 'Type full name'}
                       className="font-serif italic text-base"
-                      disabled={!videoWatched}
+                      disabled={!videoWatched || !quizPassed}
                     />
                   </Field>
                 </div>
@@ -837,9 +1132,15 @@ export default function VisitorApply() {
               <Button
                 type="submit"
                 className="flex-1 py-3 text-sm font-semibold"
-                disabled={busy || !videoWatched}
+                disabled={busy || !videoWatched || !quizPassed}
               >
-                {busy ? 'Submitting…' : !videoWatched ? 'Watch Video Induction to Unlock' : 'Submit Visitor Gate Pass Request'}
+                {busy
+                  ? 'Submitting…'
+                  : !videoWatched
+                  ? 'Watch Video Induction to Unlock'
+                  : !quizPassed
+                  ? 'Pass Induction Quiz (100%) to Unlock'
+                  : 'Submit Visitor Gate Pass Request'}
               </Button>
             </div>
           </form>

@@ -242,7 +242,7 @@ export function PassDetailModal({ passId, open, onClose, onChanged }) {
                   p.lrRrNo && ['LR / RR No.', p.lrRrNo],
                   p.freightAmount != null && ['Freight', `${p.freightTerms} · ${inr(p.freightAmount)}`],
                   p.noOfPackages != null && ['Packages', p.noOfPackages],
-                  ['Approved by', p.status === 'Approved' ? `${p.approvedBy}${p.decidedAt ? ` · ${fmtDateTime(p.decidedAt)}` : ''}` : '—'],
+                  p.type !== 'INWARD' && ['Approved by', p.status === 'Approved' ? `${p.approvedBy}${p.decidedAt ? ` · ${fmtDateTime(p.decidedAt)}` : ''}` : '—'],
                   p.weighments.length > 0 && ['Weighbridge', p.weighments.map((w) => `${w.slipNo}: net ${w.net} kg (${w.status})`).join('; ')],
                 ]
                   .filter(Boolean)

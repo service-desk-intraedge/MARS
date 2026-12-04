@@ -11,6 +11,7 @@ import { createResetLink } from './auth.js'
 export const usersRouter = Router()
 export const rolesRouter = Router()
 export const auditRouter = Router()
+export const workflowsRouter = Router()
 
 // ───────── users ─────────
 const USER_SELECT = `
@@ -128,6 +129,7 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 200, 2000)
   const {
     type,
+    passType,
     q,
     from,
     to,
@@ -294,6 +296,14 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
           WHEN t.entity_type = 'weighment' THEN 'Weighbridge'
           ELSE t.entity_type
         END AS module,
+        COALESCE(
+          gp.gate_pass_type,
+          CASE
+            WHEN t.entity_type = 'visitor' THEN 'VISITOR'
+            WHEN t.entity_type = 'weighment' THEN 'WEIGHBRIDGE'
+            ELSE 'SYSTEM'
+          END
+        ) AS pass_type,
         COALESCE(gp.department, 'Main Plant') AS department,
         COALESCE(vn.name, v.coming_from, w.party_name, 'Mars International India') AS company_code,
         CASE
@@ -352,6 +362,14 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
           WHEN a.entity_type = 'role' THEN 'Roles & Security'
           ELSE 'Admin'
         END AS module,
+        COALESCE(
+          gp_al.gate_pass_type,
+          CASE
+            WHEN a.entity_type = 'weighment' THEN 'WEIGHBRIDGE'
+            WHEN a.entity_type = 'user' OR a.entity_type = 'role' THEN 'ADMIN'
+            ELSE 'SYSTEM'
+          END
+        ) AS pass_type,
         'Main Plant' AS department,
         'Mars International India' AS company_code,
         CASE
@@ -377,6 +395,7 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
         a.action AS action,
         COALESCE(a.reason, CASE WHEN a.details IS NOT NULL THEN a.details::text ELSE 'Elevated operation logged' END) AS reason
       FROM audit_log a
+      LEFT JOIN gate_passes gp_al ON a.entity_ref = gp_al.pass_no
       WHERE a.action NOT IN ('USER_LOGIN', 'USER_LOGOUT')
     )
     SELECT * FROM combined_events
@@ -393,6 +412,10 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
   if (modFilter && modFilter !== 'All Businesses' && modFilter !== 'All Modules') {
     params.push(modFilter)
     filters.push(`module = $${params.length}`)
+  }
+  if (passType && passType !== 'All Types') {
+    params.push(passType)
+    filters.push(`pass_type = $${params.length}`)
   }
   if (deptFilter && deptFilter !== 'All Plants' && deptFilter !== 'All Departments') {
     params.push(deptFilter)
@@ -435,6 +458,7 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
 
     ws.columns = [
       { header: 'Ticket / Pass No', key: 'ticket_no', width: 20 },
+      { header: 'Type', key: 'pass_type', width: 16 },
       { header: 'Title / Subject', key: 'title', width: 30 },
       { header: 'Business / Company', key: 'company_code', width: 28 },
       { header: 'Department / Plant', key: 'department', width: 22 },
@@ -453,6 +477,7 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
     rows.forEach((r) => {
       ws.addRow({
         ticket_no: r.ticket_no,
+        pass_type: r.pass_type,
         title: r.title,
         company_code: r.company_code,
         department: r.department,
@@ -479,6 +504,7 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
     data: rows.map((r) => ({
       id: r.id,
       ticket: r.ticket_no,
+      passType: r.pass_type,
       title: r.title,
       companyCode: r.company_code,
       department: r.department,
@@ -502,6 +528,7 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
       users: usersList.map((u) => u.name),
       departments: deptList.map((d) => d.department),
       modules: ['Gate Pass', 'Store Movement', 'Weighbridge', 'Visitor', 'User Admin', 'Roles & Security'],
+      types: ['NRGP', 'RGP', 'SCRAP', 'INWARD', 'STORE', 'VISITOR', 'WEIGHBRIDGE', 'ADMIN'],
       statuses: [
         'PENDING',
         'APPROVED',
@@ -519,4 +546,77 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
       ],
     },
   })
+})
+
+// ───────── role-based approval workflows ─────────
+workflowsRouter.use(requirePermission('workflows'))
+
+workflowsRouter.get('/', async (_req, res) => {
+  const [rolesRes, usersRes] = await Promise.all([
+    query(`SELECT id, code, name, description FROM roles ORDER BY id`),
+    query(
+      `SELECT u.id, u.name, u.email, u.department, u.is_pass_approver, r.code AS role, r.name AS role_name
+         FROM users u
+         JOIN roles r ON r.id = u.role_id
+        WHERE u.is_active = true
+        ORDER BY r.id, u.name`,
+    ),
+  ])
+
+  const users = usersRes.rows.map((u) => ({
+    id: Number(u.id),
+    name: u.name,
+    email: u.email,
+    department: u.department,
+    role: u.role,
+    roleName: u.role_name,
+    isPassApprover: u.role === 'admin' || Boolean(u.is_pass_approver),
+  }))
+
+  const roles = rolesRes.rows.map((r) => ({
+    id: Number(r.id),
+    code: r.code,
+    name: r.name,
+    description: r.description || '',
+    users: users.filter((u) => u.role === r.code),
+  }))
+
+  res.json({ roles, users })
+})
+
+workflowsRouter.put('/approvers', async (req, res) => {
+  const { approverIds } = parse(
+    z.object({
+      approverIds: z.array(z.coerce.number().int().positive()).max(200),
+    }),
+    req.body,
+  )
+  const uniqueIds = [...new Set(approverIds)]
+  await tx(async (db) => {
+    await db.query(
+      `UPDATE users SET is_pass_approver = false
+        WHERE role_id IN (SELECT id FROM roles WHERE code NOT IN ('vendor', 'admin'))`,
+    )
+    await db.query(
+      `UPDATE users SET is_pass_approver = true
+        WHERE role_id IN (SELECT id FROM roles WHERE code = 'admin')`,
+    )
+    if (uniqueIds.length > 0) {
+      await db.query(
+        `UPDATE users SET is_pass_approver = true
+          WHERE id = ANY($1::bigint[])
+            AND role_id IN (SELECT id FROM roles WHERE code NOT IN ('vendor', 'admin'))`,
+        [uniqueIds],
+      )
+    }
+    await audit(db, {
+      actor: req.user,
+      action: 'WORKFLOW_UPDATE',
+      entityType: 'workflow',
+      entityRef: 'approver-permissions',
+      details: { approverIds: uniqueIds },
+      ip: req.ip,
+    })
+  })
+  res.json({ approverIds: uniqueIds })
 })

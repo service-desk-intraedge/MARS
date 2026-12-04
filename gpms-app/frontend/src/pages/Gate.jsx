@@ -16,6 +16,11 @@ export default function Gate() {
   const [seal, setSeal] = useState('')
   const [note, setNote] = useState('')
   const [photo, setPhoto] = useState('')
+  const [returnedQty, setReturnedQty] = useState('')
+  const [returnVehicleNo, setReturnVehicleNo] = useState('')
+  const [returnDriverName, setReturnDriverName] = useState('')
+  const [selectedPreset, setSelectedPreset] = useState('')
+  const [returnBanner, setReturnBanner] = useState(null)
   const [sealError, setSealError] = useState('')
   const [busy, setBusy] = useState(false)
   const [previewPhoto, setPreviewPhoto] = useState(null)
@@ -25,9 +30,18 @@ export default function Gate() {
     setSeal('')
     setNote('')
     setPhoto('')
+    setReturnedQty('')
+    setReturnVehicleNo('')
+    setReturnDriverName('')
+    setSelectedPreset('')
+    setReturnBanner(null)
     setSealError('')
     try {
-      setP(await api.get(`/gate-passes/lookup?q=${encodeURIComponent(term)}`))
+      const loaded = await api.get(`/gate-passes/lookup?q=${encodeURIComponent(term)}`)
+      setP(loaded)
+      if (loaded.type === 'RGP' && loaded.gateStatus === 'Exited' && loaded.rgpSummary) {
+        setReturnedQty(String(loaded.rgpSummary.balanceQty ?? ''))
+      }
     } catch (err) {
       setP(null)
       toast(err.message, 'error')
@@ -38,10 +52,38 @@ export default function Gate() {
     setBusy(true)
     setSealError('')
     try {
-      const updated = await api.post(`/gate-passes/${p.id}/gate`, { action, sealNo: seal || undefined, remarks: note || undefined, photo: photo || undefined })
+      const payload = {
+        action,
+        sealNo: seal || undefined,
+        remarks: note || undefined,
+        photo: photo || undefined,
+      }
+      if (action === 'return') {
+        const qtyNum = Number(returnedQty)
+        if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+          toast('Please enter a valid returned quantity greater than 0', 'error')
+          setBusy(false)
+          return
+        }
+        payload.returnedQty = qtyNum
+        if (returnVehicleNo.trim()) payload.vehicleNo = returnVehicleNo.trim()
+        if (returnDriverName.trim()) payload.driverName = returnDriverName.trim()
+      }
+      const updated = await api.post(`/gate-passes/${p.id}/gate`, payload)
       setP(updated)
       setPhoto('')
-      toast(`${updated.passNo}: ${GATE_STATUS_LABELS[updated.gateStatus]} recorded`)
+      setNote('')
+      if (action === 'return' && updated.returnVerification) {
+        setReturnBanner(updated.returnVerification)
+        toast(updated.returnVerification.message, updated.returnVerification.closed ? 'info' : 'warn')
+        setReturnedQty(updated.gateStatus === 'Exited' && updated.rgpSummary ? String(updated.rgpSummary.balanceQty) : '')
+        setReturnVehicleNo('')
+        setReturnDriverName('')
+        setSelectedPreset('')
+      } else {
+        setReturnBanner(null)
+        toast(`${updated.passNo}: ${GATE_STATUS_LABELS[updated.gateStatus]} recorded`)
+      }
       awaiting.reload()
     } catch (err) {
       if (/seal/i.test(err.message)) setSealError(err.message)
@@ -136,6 +178,27 @@ export default function Gate() {
                 <Link to={`/pass/${p.id}`} className="text-xs font-medium text-brand-600 hover:underline">View full pass details →</Link>
               </div>
 
+              {returnBanner && (
+                <div
+                  className={`mt-4 rounded-xl border p-3.5 text-sm ${
+                    returnBanner.varianceStatus === 'LESS'
+                      ? 'border-amber-200 bg-amber-50 text-amber-900'
+                      : returnBanner.varianceStatus === 'MORE'
+                      ? 'border-sky-200 bg-sky-50 text-sky-900'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  }`}
+                >
+                  <div className="font-semibold">
+                    {returnBanner.varianceStatus === 'LESS'
+                      ? 'Partial Return — RGP Remains Open'
+                      : returnBanner.varianceStatus === 'MORE'
+                      ? 'Excess Quantity Verified — RGP Closed'
+                      : 'Exact Quantity Verified — RGP Closed'}
+                  </div>
+                  <div className="text-xs mt-0.5">{returnBanner.message}</div>
+                </div>
+              )}
+
               {valid && !done && (
                 <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
                   {p.sealNo && p.gateStatus === 'AwaitingGate' && (
@@ -144,7 +207,172 @@ export default function Gate() {
                   {sealError && (
                     <div className="flex gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800" role="alert"><AlertTriangle size={18} className="shrink-0" /> {sealError}. Approvers have been alerted.</div>
                   )}
-                  <Field label="Security remarks"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+
+                  {p.type === 'RGP' && p.gateStatus === 'Exited' && p.rgpSummary && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-600">RGP Return Quantity Verification</span>
+                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                          Balance Remaining: {p.rgpSummary.balanceQty}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="rounded-lg bg-white border border-slate-200 p-2">
+                          <div className="text-[11px] text-slate-500">Outward Qty</div>
+                          <div className="text-sm font-bold text-slate-900">{p.rgpSummary.totalOutwardQty}</div>
+                        </div>
+                        <div className="rounded-lg bg-white border border-slate-200 p-2">
+                          <div className="text-[11px] text-slate-500">Returned So Far</div>
+                          <div className="text-sm font-bold text-slate-900">{p.rgpSummary.totalReturnedQty}</div>
+                        </div>
+                        <div className="rounded-lg bg-white border border-slate-200 p-2">
+                          <div className="text-[11px] text-slate-500">Remaining</div>
+                          <div className="text-sm font-bold text-amber-700">{p.rgpSummary.balanceQty}</div>
+                        </div>
+                      </div>
+
+                      {p.rgpReturns?.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">Previous Return Trips</div>
+                          <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white text-xs">
+                            {p.rgpReturns.map((r) => (
+                              <div key={r.id} className="px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-medium text-slate-800">
+                                  Trip #{r.tripNo}: Received <strong>{r.returnedQty}</strong> (Bal: {r.balanceQty})
+                                  {(r.vehicleNo || r.driverName) && (
+                                    <span className="text-slate-500 font-normal"> · {[r.vehicleNo, r.driverName].filter(Boolean).join(' / ')}</span>
+                                  )}
+                                </span>
+                                <span className="text-slate-500">{fmtDateTime(r.createdAt)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {(() => {
+                        const rawPresets = [
+                          ...(p.rgpReturns || []).map((r) => ({
+                            label: `Trip #${r.tripNo} — ${r.vehicleNo || 'No Vehicle'} · ${r.driverName || 'No Driver'}`,
+                            vehicleNo: r.vehicleNo || '',
+                            driverName: r.driverName || '',
+                          })),
+                          ...(p.vehicleNo || p.driverName
+                            ? [{
+                                label: `Outward / 1st Pass — ${p.vehicleNo || 'No Vehicle'} · ${p.driverName || 'No Driver'}`,
+                                vehicleNo: p.vehicleNo || '',
+                                driverName: p.driverName || '',
+                              }]
+                            : []),
+                        ]
+                        const seen = new Set()
+                        const presets = rawPresets.filter((item) => {
+                          const key = `${item.vehicleNo}|${item.driverName}`
+                          if (seen.has(key) || (!item.vehicleNo && !item.driverName)) return false
+                          seen.add(key)
+                          return true
+                        })
+                        const fallbackVehicle = p.rgpReturns?.[0]?.vehicleNo || p.vehicleNo || ''
+                        const fallbackDriver = p.rgpReturns?.[0]?.driverName || p.driverName || ''
+
+                        return (
+                          <div className="space-y-2.5 pt-1">
+                            {presets.length > 0 && (
+                              <Field
+                                label="Auto-Fill Vehicle & Driver (if same as earlier trip)"
+                                hint="Select an already used truck/driver to auto-fill, or enter new details below. Leaving blank uses Trip #1 / Outward details."
+                              >
+                                <select
+                                  value={selectedPreset}
+                                  onChange={(e) => {
+                                    const idx = e.target.value
+                                    setSelectedPreset(idx)
+                                    if (idx === '') return
+                                    const chosen = presets[Number(idx)]
+                                    if (chosen) {
+                                      setReturnVehicleNo(chosen.vehicleNo)
+                                      setReturnDriverName(chosen.driverName)
+                                    }
+                                  }}
+                                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 shadow-2xs focus:border-brand-500 focus:outline-none"
+                                >
+                                  <option value="">-- Select saved vehicle &amp; driver (optional) --</option>
+                                  {presets.map((pr, idx) => (
+                                    <option key={`${pr.vehicleNo}-${pr.driverName}-${idx}`} value={String(idx)}>
+                                      {pr.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </Field>
+                            )}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <Field label="Return Vehicle No.">
+                                <Input
+                                  placeholder={fallbackVehicle ? `Default: ${fallbackVehicle}` : 'e.g. TS-17-AO-2820'}
+                                  value={returnVehicleNo}
+                                  onChange={(e) => { setReturnVehicleNo(e.target.value); setSelectedPreset('') }}
+                                />
+                              </Field>
+                              <Field label="Return Driver Name">
+                                <Input
+                                  placeholder={fallbackDriver ? `Default: ${fallbackDriver}` : 'Driver name'}
+                                  value={returnDriverName}
+                                  onChange={(e) => { setReturnDriverName(e.target.value); setSelectedPreset('') }}
+                                />
+                              </Field>
+                            </div>
+                          </div>
+                        )
+                      })()}
+
+                      <Field
+                        label="Quantity Returned Now (Total Goods)"
+                        required
+                        hint="Verify physical goods count. RGP closes only when remaining balance reaches 0."
+                      >
+                        <Input
+                          type="number"
+                          step="any"
+                          min="0.001"
+                          placeholder={`Enter quantity (remaining: ${p.rgpSummary.balanceQty})`}
+                          value={returnedQty}
+                          onChange={(e) => setReturnedQty(e.target.value)}
+                        />
+                      </Field>
+
+                      {Number(returnedQty) > 0 && (() => {
+                        const qty = Number(returnedQty)
+                        const rem = Number(p.rgpSummary.balanceQty || 0)
+                        if (qty < rem) {
+                          return (
+                            <div className="text-xs rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2">
+                              <strong>Less than balance:</strong> {Number((rem - qty).toFixed(3))} will remain pending. RGP will stay <strong>OPEN</strong> for the next return trip.
+                            </div>
+                          )
+                        }
+                        if (qty > rem) {
+                          return (
+                            <div className="text-xs rounded-lg bg-sky-50 border border-sky-200 text-sky-800 px-3 py-2">
+                              <strong>More than outward qty:</strong> +{Number((qty - rem).toFixed(3))} extra received. Balance will be 0 and RGP will be <strong>CLOSED</strong>.
+                            </div>
+                          )
+                        }
+                        return (
+                          <div className="text-xs rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2">
+                            <strong>Exact match:</strong> Balance will be 0 and RGP will be <strong>CLOSED</strong>.
+                          </div>
+                        )
+                      })()}
+                    </div>
+                  )}
+
+                  <Field label={p.direction === 'Inward' ? 'Security Verification Notes (optional)' : 'Security remarks'}>
+                    <Input
+                      placeholder={p.direction === 'Inward' ? 'Optional goods verification or entry notes...' : 'Optional security notes...'}
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                    />
+                  </Field>
                   
                   <div className="pt-2">
                     <CameraCapture
@@ -157,7 +385,19 @@ export default function Gate() {
                   <div className="flex flex-col sm:flex-row flex-wrap gap-2 pt-2">
                     {p.direction === 'Outward' && p.gateStatus === 'AwaitingGate' && <Button icon={LogOut} disabled={busy || (p.sealNo && !seal)} onClick={() => record('exit')} className="w-full sm:w-auto">Allow Exit</Button>}
                     {p.direction === 'Inward' && p.gateStatus === 'AwaitingGate' && <Button icon={LogIn} disabled={busy} onClick={() => record('enter')} className="w-full sm:w-auto">Allow Entry</Button>}
-                    {p.type === 'RGP' && p.gateStatus === 'Exited' && <Button tone="success" icon={Undo2} disabled={busy} onClick={() => record('return')} className="w-full sm:w-auto">Mark Returned (Inward)</Button>}
+                    {p.type === 'RGP' && p.gateStatus === 'Exited' && (
+                      <Button
+                        tone="success"
+                        icon={Undo2}
+                        disabled={busy || !(Number(returnedQty) > 0)}
+                        onClick={() => record('return')}
+                        className="w-full sm:w-auto"
+                      >
+                        {p.rgpSummary && Number(returnedQty) > 0 && Number(returnedQty) < Number(p.rgpSummary.balanceQty || 0)
+                          ? 'Record Partial Return (Keep Open)'
+                          : 'Verify Qty & Close RGP'}
+                      </Button>
+                    )}
                   </div>
                 </div>
               )}

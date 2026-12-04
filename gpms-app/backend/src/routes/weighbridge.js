@@ -91,8 +91,6 @@ const entrySchema = z
 router.post('/', async (req, res) => {
   if (req.user.role !== 'admin' && !req.user.permissions.has('weighbridge')) throw forbidden()
   const d = parse(entrySchema, req.body)
-  const isDirect = req.user.role === 'admin'
-  let mails = []
   const id = await tx(async (db) => {
     let gp = null
     if (d.gatePassId) {
@@ -109,32 +107,21 @@ router.post('/', async (req, res) => {
 
     const { rows } = await db.query(
       `INSERT INTO weighbridge_entries (slip_no, weighbridge_id, gate_pass_id, vehicle_no, invoice_no, in_time, out_time, gross_weight, tare_weight, recorded_by, photo, status, decided_by, decided_at, party_name, material)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'Approved',$12,now(),$13,$14) RETURNING id`,
       [
         d.slipNo, wbId, gp?.id || null, vehicleNo, d.invoiceNo, d.inTime, d.outTime || null, d.grossWeight, d.tareWeight, req.user.id, d.photo || null,
-        isDirect ? 'Approved' : 'Pending', isDirect ? req.user.id : null, isDirect ? new Date() : null,
-        d.partyName || null, d.material || null,
+        req.user.id, d.partyName || null, d.material || null,
       ],
     )
-    if (isDirect) {
-      await addTimeline(db, { entityType: 'weighment', entityId: rows[0].id, event: 'Approved', actor: req.user, remarks: 'Direct creation by Super Admin' })
-      if (gp) {
-        await addTimeline(db, { entityType: 'gate_pass', entityId: gp.id, event: 'Weighed', actor: req.user, remarks: `Slip ${d.slipNo}: net ${d.grossWeight - d.tareWeight} kg (Approved)` })
-      }
+    await addTimeline(db, { entityType: 'weighment', entityId: rows[0].id, event: 'Approved', actor: req.user, remarks: 'Weighment recorded' })
+    if (gp) {
+      await addTimeline(db, { entityType: 'gate_pass', entityId: gp.id, event: 'Weighed', actor: req.user, remarks: `Slip ${d.slipNo}: net ${d.grossWeight - d.tareWeight} kg` })
+    }
+    if (req.user.role === 'admin') {
       await audit(db, { actor: req.user, action: 'DIRECT_CREATE', entityType: 'weighment', entityRef: d.slipNo, reason: 'Super Admin direct entry', ip: req.ip })
-    } else {
-      await addTimeline(db, { entityType: 'weighment', entityId: rows[0].id, event: 'Submitted', actor: req.user })
-      if (gp) {
-        await addTimeline(db, { entityType: 'gate_pass', entityId: gp.id, event: 'Weighed', actor: req.user, remarks: `Slip ${d.slipNo}: net ${d.grossWeight - d.tareWeight} kg` })
-      }
-      const notifyMsg = gp
-        ? `Weighment ${d.slipNo} for ${gp.pass_no} is awaiting approval`
-        : `Weighment ${d.slipNo} (${vehicleNo}) is awaiting approval`
-      mails = await notify(db, await approverIds(db), notifyMsg, '/approvals')
     }
     return rows[0].id
   })
-  sendEmails(mails)
   res.status(201).json(toEntry(await one(`${SELECT} WHERE w.id = $1`, [id])))
 })
 

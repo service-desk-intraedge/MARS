@@ -70,9 +70,10 @@ export default function Dashboard() {
   const { user, can, activeGate } = useAuth()
   const navigate = useNavigate()
   const [selectedPassId, setSelectedPassId] = useState(null)
+  const [typeFilter, setTypeFilter] = useState('ALL')
 
   const dash = useApi('/dashboard')
-  const recent = useApi('/gate-passes?limit=6')
+  const recent = useApi(typeFilter === 'ALL' ? '/gate-passes?limit=10' : `/gate-passes?type=${typeFilter}&limit=10`)
 
   if (dash.error) return <ErrorState error={dash.error} onRetry={dash.reload} />
   if (!dash.data) return <Loading />
@@ -143,7 +144,44 @@ export default function Dashboard() {
   // Personal View (End Users, Vendors, standard Requesters)
   if (isPersonal) {
     const c = dash.data.counts || {}
+    const byType = dash.data.byType || {}
     const authorizedNewPasses = PASS_ACTIONS.filter((q) => can(q.type))
+    const activeCounts = typeFilter === 'ALL' ? c : (byType[typeFilter] || { total: 0, Pending: 0, Approved: 0, Rejected: 0 })
+
+    const renderPartition = (statusKey, fallbackText) => {
+      const entries = authorizedNewPasses
+        .map(({ type, short }) => ({
+          type,
+          short,
+          n: byType[type]?.[statusKey] || 0,
+        }))
+        .filter((x) => x.n > 0)
+
+      if (!entries.length) {
+        return <div className="mt-1.5 text-[11px] text-slate-400">{fallbackText}</div>
+      }
+
+      return (
+        <div className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap gap-1">
+          {entries.map((e) => (
+            <button
+              key={e.type}
+              type="button"
+              onClick={() => setTypeFilter(typeFilter === e.type ? 'ALL' : e.type)}
+              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                typeFilter === e.type
+                  ? 'bg-brand-600 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+              title={`Filter by ${e.short}`}
+            >
+              <span>{e.short}:</span>
+              <span className="font-bold">{e.n}</span>
+            </button>
+          ))}
+        </div>
+      )
+    }
 
     return (
       <>
@@ -160,27 +198,63 @@ export default function Dashboard() {
           }
         />
 
-        {/* 4 KPI summary cards for personal requests */}
+        {/* 4 KPI summary cards for personal requests with type-wise partition */}
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Requests</span>
-            <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">{c.total ?? 0}</div>
-            <div className="mt-1 text-[11px] text-slate-400">All submissions</div>
+          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Requests</span>
+                {typeFilter !== 'ALL' && (
+                  <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
+                    {typeFilter}
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">{activeCounts.total ?? 0}</div>
+            </div>
+            {renderPartition('total', 'All submissions')}
           </div>
-          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">Pending Review</span>
-            <div className="mt-2 text-2xl sm:text-3xl font-bold text-amber-600">{c.Pending ?? 0}</div>
-            <div className="mt-1 text-[11px] text-slate-400">Awaiting approvers</div>
+          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">Pending Review</span>
+                {typeFilter !== 'ALL' && (
+                  <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
+                    {typeFilter}
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 text-2xl sm:text-3xl font-bold text-amber-600">{activeCounts.Pending ?? 0}</div>
+            </div>
+            {renderPartition('Pending', 'Awaiting approvers')}
           </div>
-          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">Approved</span>
-            <div className="mt-2 text-2xl sm:text-3xl font-bold text-emerald-600">{c.Approved ?? 0}</div>
-            <div className="mt-1 text-[11px] text-slate-400">Ready for movement</div>
+          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">Approved</span>
+                {typeFilter !== 'ALL' && (
+                  <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
+                    {typeFilter}
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 text-2xl sm:text-3xl font-bold text-emerald-600">{activeCounts.Approved ?? 0}</div>
+            </div>
+            {renderPartition('Approved', 'Ready for movement')}
           </div>
-          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">Rejected / Hold</span>
-            <div className="mt-2 text-2xl sm:text-3xl font-bold text-rose-600">{c.Rejected ?? 0}</div>
-            <div className="mt-1 text-[11px] text-slate-400">Action required</div>
+          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">Rejected / Hold</span>
+                {typeFilter !== 'ALL' && (
+                  <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
+                    {typeFilter}
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 text-2xl sm:text-3xl font-bold text-rose-600">{activeCounts.Rejected ?? 0}</div>
+            </div>
+            {renderPartition('Rejected', 'Action required')}
           </div>
         </div>
 
@@ -215,17 +289,38 @@ export default function Dashboard() {
             pad={false}
             actions={
               <button 
-                onClick={() => navigate('/passes/NRGP')} 
+                onClick={() => navigate(`/passes/${typeFilter !== 'ALL' ? typeFilter : (authorizedNewPasses[0]?.type || 'NRGP')}`)} 
                 className="text-xs font-semibold text-brand-600 hover:underline flex items-center gap-1"
               >
                 View all <ChevronRight size={13} />
               </button>
             }
           >
+            {/* Type-based filter pills for End-User Dashboard */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-slate-100 bg-slate-50/50 px-4 py-2.5">
+              {[{ type: 'ALL', short: 'All Types' }, ...authorizedNewPasses].map((opt) => {
+                const active = typeFilter === opt.type
+                return (
+                  <button
+                    key={opt.type}
+                    type="button"
+                    onClick={() => setTypeFilter(opt.type)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors ${
+                      active
+                        ? 'bg-brand-600 text-white shadow-2xs'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {opt.short}
+                  </button>
+                )
+              })}
+            </div>
+
             {recent.data ? (
               <RecentPassList
-                rows={recent.data.data.slice(0, 5)}
-                empty="No requests yet — click above to raise your first pass."
+                rows={recent.data.data.slice(0, 6)}
+                empty={typeFilter === 'ALL' ? 'No requests yet — click above to raise your first pass.' : `No ${typeFilter} requests found.`}
                 onSelect={setSelectedPassId}
               />
             ) : (
@@ -254,6 +349,24 @@ export default function Dashboard() {
     Scrap: a.scrap,
   }))
 
+  const renderOpPartition = (map, fallback) => {
+    const entries = PASS_ACTIONS.map(({ type, short }) => ({ type, short, n: map?.[type] || 0 })).filter((x) => x.n > 0)
+    if (!entries.length) return fallback
+    return (
+      <div className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap gap-1">
+        {entries.map((e) => (
+          <span
+            key={e.type}
+            className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+          >
+            <span>{e.short}:</span>
+            <span className="font-bold text-slate-800">{e.n}</span>
+          </span>
+        ))}
+      </div>
+    )
+  }
+
   return (
     <>
       <PageHeader
@@ -280,17 +393,22 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {/* Stat 1: Gate Passes Today */}
         <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Passes Today</span>
-            <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600">
-              <FileOutput size={16} />
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Passes Today</span>
+              <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600">
+                <FileOutput size={16} />
+              </div>
             </div>
+            <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">{s.passesToday ?? 0}</div>
           </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">{s.passesToday ?? 0}</div>
-          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
-            <span>Plant-wide registered</span>
-            <span className="font-medium text-blue-600">Active</span>
-          </div>
+          {renderOpPartition(
+            s.todayByType,
+            <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
+              <span>Plant-wide registered</span>
+              <span className="font-medium text-blue-600">Active</span>
+            </div>,
+          )}
         </div>
 
         {/* Stat 2: Pending Approvals */}
@@ -300,15 +418,20 @@ export default function Dashboard() {
             can('approvals') ? 'cursor-pointer hover:border-amber-300 hover:bg-amber-50/20' : ''
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">Approvals Due</span>
-            <div className="p-1.5 rounded-lg bg-amber-50 text-amber-600">
-              <CheckSquare size={16} />
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">Approvals Due</span>
+              <div className="p-1.5 rounded-lg bg-amber-50 text-amber-600">
+                <CheckSquare size={16} />
+              </div>
             </div>
+            <div className="mt-2 text-2xl sm:text-3xl font-bold text-amber-600">{s.pendingApprovals ?? 0}</div>
           </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-bold text-amber-600">{s.pendingApprovals ?? 0}</div>
-          <div className="mt-1 text-[11px] text-slate-400 truncate">
-            {s.pendingPasses || 0} passes · {s.pendingVisitors || 0} visitors · {s.pendingWeighments || 0} scale
+          <div>
+            <div className="mt-1 text-[11px] text-slate-400 truncate">
+              {s.pendingPasses || 0} passes · {s.pendingVisitors || 0} visitors
+            </div>
+            {renderOpPartition(s.pendingByType, null)}
           </div>
         </div>
 
@@ -319,16 +442,23 @@ export default function Dashboard() {
             can('visitors') ? 'cursor-pointer hover:border-teal-300 hover:bg-teal-50/20' : ''
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-teal-700">Visitors</span>
-            <div className="p-1.5 rounded-lg bg-teal-50 text-teal-600">
-              <Users size={16} />
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-teal-700">Visitors</span>
+              <div className="p-1.5 rounded-lg bg-teal-50 text-teal-600">
+                <Users size={16} />
+              </div>
             </div>
+            <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">{s.visitorsToday ?? 0}</div>
           </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">{s.visitorsToday ?? 0}</div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+          <div className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
             <span className="h-2 w-2 rounded-full bg-teal-500 animate-pulse" />
-            <span className="font-semibold text-teal-800">{s.visitorsInside ?? 0}</span> inside facility
+            <span className="font-semibold text-teal-800">{s.visitorsInside ?? 0}</span> inside
+            {s.pendingVisitors > 0 && (
+              <span className="ml-auto rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                {s.pendingVisitors} pending
+              </span>
+            )}
           </div>
         </div>
 
@@ -339,21 +469,26 @@ export default function Dashboard() {
             can('gate') ? 'cursor-pointer hover:border-brand-300 hover:bg-brand-50/20' : ''
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-brand-700">Awaiting Gate</span>
-            <div className="p-1.5 rounded-lg bg-brand-50 text-brand-600">
-              <Truck size={16} />
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-brand-700">Awaiting Gate</span>
+              <div className="p-1.5 rounded-lg bg-brand-50 text-brand-600">
+                <Truck size={16} />
+              </div>
             </div>
+            <div className="mt-2 text-2xl sm:text-3xl font-bold text-brand-700">{s.awaitingGate ?? 0}</div>
           </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-bold text-brand-700">{s.awaitingGate ?? 0}</div>
-          <div className="mt-1 text-[11px] truncate">
-            {s.rgpOverdue > 0 ? (
-              <span className="font-semibold text-rose-600 flex items-center gap-1">
-                <AlertCircle size={12} /> {s.rgpOverdue} RGP overdue
-              </span>
-            ) : (
-              <span className="text-slate-400">All RGPs on schedule</span>
-            )}
+          <div>
+            <div className="mt-1 text-[11px] truncate">
+              {s.rgpOverdue > 0 ? (
+                <span className="font-semibold text-rose-600 flex items-center gap-1">
+                  <AlertCircle size={12} /> {s.rgpOverdue} RGP overdue
+                </span>
+              ) : (
+                <span className="text-slate-400">All RGPs on schedule</span>
+              )}
+            </div>
+            {renderOpPartition(s.awaitingByType, null)}
           </div>
         </div>
       </div>

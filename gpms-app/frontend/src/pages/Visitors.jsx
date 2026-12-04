@@ -57,6 +57,23 @@ export default function Visitors() {
     }
   }
 
+  const decide = async (v, decision) => {
+    let remarks = null
+    if (decision === 'Rejected') {
+      remarks = window.prompt(`Enter reason for rejecting ${v.name}'s visit:`)
+      if (!remarks || !remarks.trim()) return toast('Remarks are required to reject', 'error')
+      remarks = remarks.trim()
+    }
+    try {
+      await api.post(`/visitors/${v.id}/decision`, { decision, remarks })
+      toast(`Visitor ${v.name} ${decision.toLowerCase()} — notification sent`)
+      list.reload()
+      setSelectedVisitor(null)
+    } catch (err) {
+      toast(err.message, 'error')
+    }
+  }
+
   const visitors = list.data?.data || []
   const counts = list.data?.counts || {}
 
@@ -280,8 +297,28 @@ export default function Visitors() {
                           <span>Created: {fmtDateTime(v.createdAt)}</span>
                         )}
                       </div>
-                      <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
-                        {v.status === 'Approved' && !v.inTime ? (
+                      <div className="shrink-0 flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        {v.status === 'Pending' ? (
+                          <>
+                            <Button
+                              size="sm"
+                              tone="success"
+                              icon={CheckCircle2}
+                              onClick={() => decide(v, 'Approved')}
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              size="sm"
+                              tone="secondary"
+                              icon={XCircle}
+                              className="text-rose-600"
+                              onClick={() => decide(v, 'Rejected')}
+                            >
+                              Reject
+                            </Button>
+                          </>
+                        ) : v.status === 'Approved' && !v.inTime ? (
                           <Button
                             size="sm"
                             icon={LogIn}
@@ -460,7 +497,27 @@ export default function Visitors() {
                     key: 'act',
                     label: 'Action',
                     render: (v) =>
-                      v.status === 'Approved' && !v.inTime ? (
+                      v.status === 'Pending' ? (
+                        <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                          <Button
+                            size="sm"
+                            tone="success"
+                            icon={CheckCircle2}
+                            onClick={() => decide(v, 'Approved')}
+                          >
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            tone="secondary"
+                            icon={XCircle}
+                            className="text-rose-600"
+                            onClick={() => decide(v, 'Rejected')}
+                          >
+                            Reject
+                          </Button>
+                        </div>
+                      ) : v.status === 'Approved' && !v.inTime ? (
                         <Button
                           size="sm"
                           icon={LogIn}
@@ -519,6 +576,25 @@ export default function Visitors() {
                 <Button tone="secondary" onClick={() => setSelectedVisitor(null)}>
                   Close
                 </Button>
+                {selectedVisitor.status === 'Pending' && (
+                  <>
+                    <Button
+                      tone="secondary"
+                      icon={XCircle}
+                      className="text-rose-600"
+                      onClick={() => decide(selectedVisitor, 'Rejected')}
+                    >
+                      Reject
+                    </Button>
+                    <Button
+                      tone="success"
+                      icon={CheckCircle2}
+                      onClick={() => decide(selectedVisitor, 'Approved')}
+                    >
+                      Approve Visitor
+                    </Button>
+                  </>
+                )}
                 {selectedVisitor.status === 'Approved' && !selectedVisitor.inTime && (
                   <Button
                     icon={LogIn}

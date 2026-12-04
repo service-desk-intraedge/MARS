@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
 import { futureDate, startTestApp } from './helpers.js'
 
-let ctx, requester, approver, security, store, admin, vendorUser, vendors, materials
+let ctx, requester, approver, prodApprover, security, store, admin, vendorUser, vendors, materials
 
 before(async () => {
   ctx = await startTestApp()
-  ;[requester, approver, security, store, admin, vendorUser] = await Promise.all([
+  ;[requester, approver, prodApprover, security, store, admin, vendorUser] = await Promise.all([
     ctx.login('amit.sharma@gpms.local'),
     ctx.login('anita.mehta@gpms.local'),
+    ctx.login('suresh.reddy@marsindia.onmicrosoft.com'),
     ctx.login('venkat.rao@gpms.local'),
     ctx.login('rajesh.kumar@gpms.local'),
     ctx.login('admin@gpms.local', 'Admin@12345'),
@@ -82,7 +83,7 @@ describe('NRGP end-to-end: request → approval → gate exit → weighbridge', 
     assert.equal(pass.vehicleNo, 'TS-09-XY-4321')
     assert.equal(pass.totalValue, 84000)
     assert.deepEqual(pass.timeline.map((t) => t.event), ['Submitted'])
-    const notes = (await approver.get('/api/v1/notifications')).body
+    const notes = (await prodApprover.get('/api/v1/notifications')).body
     assert.ok(notes.data.some((n) => n.message.includes(pass.passNo)))
   })
 
@@ -91,27 +92,30 @@ describe('NRGP end-to-end: request → approval → gate exit → weighbridge', 
     assert.equal(res.status, 409)
   })
 
-  test('requester cannot approve; approver must give remarks to reject', async () => {
+  test('requester and unchecked approver cannot approve; checked approver must give remarks to reject', async () => {
+    await admin.put('/api/v1/workflows/approvers', { approverIds: [prodApprover.user.id] })
     assert.equal((await requester.post(`/api/v1/gate-passes/${pass.id}/decision`, { decision: 'Approved' })).status, 403)
-    const res = await approver.post(`/api/v1/gate-passes/${pass.id}/decision`, { decision: 'Rejected' })
+    assert.equal((await approver.post(`/api/v1/gate-passes/${pass.id}/decision`, { decision: 'Approved' })).status, 403)
+    const res = await prodApprover.post(`/api/v1/gate-passes/${pass.id}/decision`, { decision: 'Rejected' })
     assert.equal(res.status, 400)
     assert.ok(res.body.fields.remarks)
+    await admin.put('/api/v1/workflows/approvers', { approverIds: [prodApprover.user.id, approver.user.id] })
   })
 
   test('reject → requester amends and resubmits → approve', async () => {
-    const rej = await approver.post(`/api/v1/gate-passes/${pass.id}/decision`, { decision: 'Rejected', remarks: 'Add invoice number' })
+    const rej = await prodApprover.post(`/api/v1/gate-passes/${pass.id}/decision`, { decision: 'Rejected', remarks: 'Add invoice number' })
     assert.equal(rej.body.status, 'Rejected')
     const amended = await requester.put(`/api/v1/gate-passes/${pass.id}`, nrgp({ invoiceNo: 'INV-2231' }))
     assert.equal(amended.status, 200, JSON.stringify(amended.body))
     assert.equal(amended.body.status, 'Pending')
     assert.equal(amended.body.invoiceNo, 'INV-2231')
-    const ok = await approver.post(`/api/v1/gate-passes/${pass.id}/decision`, { decision: 'Approved' })
+    const ok = await prodApprover.post(`/api/v1/gate-passes/${pass.id}/decision`, { decision: 'Approved' })
     assert.equal(ok.body.status, 'Approved')
     assert.equal(ok.body.gateStatus, 'AwaitingGate')
-    assert.equal(ok.body.approvedBy, 'Anita Mehta')
+    assert.equal(ok.body.approvedBy, 'Suresh Reddy')
     assert.deepEqual(ok.body.timeline.map((t) => t.event), ['Submitted', 'Rejected', 'Resubmitted', 'Approved'])
     // Double decisions are refused.
-    assert.equal((await approver.post(`/api/v1/gate-passes/${pass.id}/decision`, { decision: 'Approved' })).status, 409)
+    assert.equal((await prodApprover.post(`/api/v1/gate-passes/${pass.id}/decision`, { decision: 'Approved' })).status, 409)
   })
 
   test('gate lookup by vehicle number, seal mismatch holds the vehicle, correct seal allows exit', async () => {
@@ -127,15 +131,13 @@ describe('NRGP end-to-end: request → approval → gate exit → weighbridge', 
     assert.equal((await security.post(`/api/v1/gate-passes/${pass.id}/gate`, { action: 'exit', sealNo: 'SEAL-7781' })).status, 409)
   })
 
-  test('weighbridge computes net weight and requires approval', async () => {
-    const bad = await store.post('/api/v1/weighbridge', { gatePassId: pass.id, slipNo: 'WB-1', inTime: new Date().toISOString(), grossWeight: 100, tareWeight: 200 })
+  test('weighbridge computes net weight and records directly without approval', async () => {
+    const bad = await admin.post('/api/v1/weighbridge', { gatePassId: pass.id, slipNo: 'WB-1', inTime: new Date().toISOString(), grossWeight: 100, tareWeight: 200 })
     assert.equal(bad.status, 400)
-    const res = await store.post('/api/v1/weighbridge', { gatePassId: pass.id, slipNo: 'WB-26-10301', inTime: new Date().toISOString(), grossWeight: 12450, tareWeight: 11900 })
+    const res = await admin.post('/api/v1/weighbridge', { gatePassId: pass.id, slipNo: 'WB-26-10301', inTime: new Date().toISOString(), grossWeight: 12450, tareWeight: 11900 })
     assert.equal(res.status, 201, JSON.stringify(res.body))
     assert.equal(res.body.net, 550)
-    assert.equal(res.body.status, 'Pending')
-    const dec = await approver.post(`/api/v1/weighbridge/${res.body.id}/decision`, { decision: 'Approved' })
-    assert.equal(dec.body.status, 'Approved')
+    assert.equal(res.body.status, 'Approved')
     const full = await requester.get(`/api/v1/gate-passes/${pass.id}`)
     assert.equal(full.body.weighments[0].net, 550)
   })
@@ -147,7 +149,7 @@ describe('RGP return tracking', () => {
     assert.equal(past.status, 400)
     const rgp = (await requester.post('/api/v1/gate-passes', nrgp({ type: 'RGP', sealNo: null, expectedReturnDate: futureDate() }))).body
     assert.match(rgp.passNo, /^RGP-/)
-    await approver.post(`/api/v1/gate-passes/${rgp.id}/decision`, { decision: 'Approved' })
+    await prodApprover.post(`/api/v1/gate-passes/${rgp.id}/decision`, { decision: 'Approved' })
     assert.equal((await security.post(`/api/v1/gate-passes/${rgp.id}/gate`, { action: 'return' })).status, 409)
     await security.post(`/api/v1/gate-passes/${rgp.id}/gate`, { action: 'exit' })
     const ret = await security.post(`/api/v1/gate-passes/${rgp.id}/gate`, { action: 'return', remarks: 'Received in good condition' })
@@ -161,15 +163,15 @@ describe('RGP return tracking', () => {
     // not approved yet
     assert.equal((await requester.post(`/api/v1/gate-passes/${rgp.id}/revise-date`, { revisedDate: futureDate() })).status, 409)
 
-    await approver.post(`/api/v1/gate-passes/${rgp.id}/decision`, { decision: 'Approved' })
+    await prodApprover.post(`/api/v1/gate-passes/${rgp.id}/decision`, { decision: 'Approved' })
 
     // not the requester
-    assert.equal((await approver.post(`/api/v1/gate-passes/${rgp.id}/revise-date`, { revisedDate: futureDate() })).status, 404)
+    assert.equal((await prodApprover.post(`/api/v1/gate-passes/${rgp.id}/revise-date`, { revisedDate: futureDate() })).status, 404)
   })
 
   test('revise date: validation requires YYYY-MM-DD format', async () => {
     const rgp = (await requester.post('/api/v1/gate-passes', nrgp({ type: 'RGP', sealNo: null, expectedReturnDate: futureDate() }))).body
-    await approver.post(`/api/v1/gate-passes/${rgp.id}/decision`, { decision: 'Approved' })
+    await prodApprover.post(`/api/v1/gate-passes/${rgp.id}/decision`, { decision: 'Approved' })
 
     const bad1 = await requester.post(`/api/v1/gate-passes/${rgp.id}/revise-date`, { revisedDate: '01-01-2030' })
     assert.equal(bad1.status, 400)
@@ -180,7 +182,7 @@ describe('RGP return tracking', () => {
 
   test('revise date: happy path resets status to Pending and updates revisedReturnDate', async () => {
     const rgp = (await requester.post('/api/v1/gate-passes', nrgp({ type: 'RGP', sealNo: null, expectedReturnDate: futureDate() }))).body
-    await approver.post(`/api/v1/gate-passes/${rgp.id}/decision`, { decision: 'Approved' })
+    await prodApprover.post(`/api/v1/gate-passes/${rgp.id}/decision`, { decision: 'Approved' })
 
     const revisedStr = '2030-12-31'
     const res = await requester.post(`/api/v1/gate-passes/${rgp.id}/revise-date`, { revisedDate: revisedStr, remarks: 'Delay' })
@@ -194,6 +196,51 @@ describe('RGP return tracking', () => {
 
     // revised date was saved successfully
     assert.ok(res.body.revisedReturnDate.startsWith(revisedStr))
+  })
+
+  test('RGP quantity verification: partial return keeps RGP open until balance is 0; excess closes with MORE variance', async () => {
+    const rgp = (await requester.post('/api/v1/gate-passes', nrgp({ type: 'RGP', sealNo: null, expectedReturnDate: futureDate() }))).body
+    await prodApprover.post(`/api/v1/gate-passes/${rgp.id}/decision`, { decision: 'Approved' })
+    await security.post(`/api/v1/gate-passes/${rgp.id}/gate`, { action: 'exit' })
+
+    // Trip 1: return 1 of 2 (LESS) with custom vehicle/driver -> stays Exited (open)
+    const trip1 = await security.post(`/api/v1/gate-passes/${rgp.id}/gate`, {
+      action: 'return',
+      returnedQty: 1,
+      vehicleNo: 'TS-99-ZZ-1111',
+      driverName: 'Kiran',
+      remarks: 'First batch',
+    })
+    assert.equal(trip1.status, 200)
+    assert.equal(trip1.body.gateStatus, 'Exited')
+    assert.equal(trip1.body.returnedAt, null)
+    assert.equal(trip1.body.returnVerification.varianceStatus, 'LESS')
+    assert.equal(trip1.body.returnVerification.balanceQty, 1)
+    assert.equal(trip1.body.rgpReturns.length, 1)
+    assert.equal(trip1.body.rgpReturns[0].vehicleNo, 'TS-99-ZZ-1111')
+    assert.equal(trip1.body.rgpReturns[0].driverName, 'Kiran')
+
+    // Trip 2: return remaining 1 (EXACT) without vehicle/driver -> defaults to Trip #1 vehicle/driver -> closed (Returned)
+    const trip2 = await security.post(`/api/v1/gate-passes/${rgp.id}/gate`, { action: 'return', returnedQty: 1, remarks: 'Final batch' })
+    assert.equal(trip2.status, 200)
+    assert.equal(trip2.body.gateStatus, 'Returned')
+    assert.ok(trip2.body.returnedAt)
+    assert.equal(trip2.body.returnVerification.varianceStatus, 'EXACT')
+    assert.equal(trip2.body.returnVerification.balanceQty, 0)
+    assert.equal(trip2.body.rgpReturns.length, 2)
+    assert.equal(trip2.body.rgpReturns[1].tripNo, 2)
+    assert.equal(trip2.body.rgpReturns[1].vehicleNo, 'TS-99-ZZ-1111')
+    assert.equal(trip2.body.rgpReturns[1].driverName, 'Kiran')
+
+    // Excess return (MORE) also closes RGP with excessQty tracked
+    const rgpMore = (await requester.post('/api/v1/gate-passes', nrgp({ type: 'RGP', sealNo: null, expectedReturnDate: futureDate() }))).body
+    await prodApprover.post(`/api/v1/gate-passes/${rgpMore.id}/decision`, { decision: 'Approved' })
+    await security.post(`/api/v1/gate-passes/${rgpMore.id}/gate`, { action: 'exit' })
+    const tripMore = await security.post(`/api/v1/gate-passes/${rgpMore.id}/gate`, { action: 'return', returnedQty: 3 })
+    assert.equal(tripMore.status, 200)
+    assert.equal(tripMore.body.gateStatus, 'Returned')
+    assert.equal(tripMore.body.returnVerification.varianceStatus, 'MORE')
+    assert.equal(tripMore.body.returnVerification.excessQty, 1)
   })
 })
 
@@ -214,22 +261,78 @@ describe('role scoping and elevated access', () => {
   })
 
   test('store movement needs from/to and never goes to the gate', async () => {
-    const bad = await store.post('/api/v1/gate-passes', { type: 'STORE', fromLocation: 'Ward A', toLocation: 'Ward A', movementType: 'Issue', items: [{ description: 'Tallow', uom: 'Kg', quantity: 900, approxValue: 99000 }] })
+    const bad = await admin.post('/api/v1/gate-passes', { type: 'STORE', fromLocation: 'Ward A', toLocation: 'Ward A', movementType: 'Issue', items: [{ description: 'Tallow', uom: 'Kg', quantity: 900, approxValue: 99000 }] })
     assert.equal(bad.status, 400)
-    const ok = await store.post('/api/v1/gate-passes', { type: 'STORE', fromLocation: 'Ward A', toLocation: 'Ward C', movementType: 'Issue', items: [{ description: 'Tallow', uom: 'Kg', quantity: 900, approxValue: 99000 }] })
+    const ok = await admin.post('/api/v1/gate-passes', { type: 'STORE', fromLocation: 'Ward A', toLocation: 'Ward C', movementType: 'Issue', items: [{ description: 'Tallow', uom: 'Kg', quantity: 900, approxValue: 99000 }] })
     assert.equal(ok.status, 201)
-    const dec = await approver.post(`/api/v1/gate-passes/${ok.body.id}/decision`, { decision: 'Approved' })
-    assert.equal(dec.body.gateStatus, 'NotReady')
+    assert.equal(ok.body.gateStatus, 'NotReady')
   })
 
-  test('direct entry: store person bypasses approval, audit logged; requester cannot', async () => {
+  test('store person role is limited to Exit Pass creation and Material Master (no approver/direct access)', async () => {
+    assert.equal((await store.post('/api/v1/gate-passes', nrgp({ directReason: 'urgent' }))).status, 403)
+    const exitPass = await store.post('/api/v1/gate-passes', nrgp())
+    assert.equal(exitPass.status, 201)
+    assert.equal((await store.post(`/api/v1/gate-passes/${exitPass.body.id}/decision`, { decision: 'Approved' })).status, 403)
     assert.equal((await requester.post('/api/v1/gate-passes', nrgp({ directReason: 'urgent' }))).status, 403)
-    const res = await store.post('/api/v1/gate-passes', nrgp({ directReason: 'Urgent FG dispatch - approver on leave' }))
+    const res = await admin.post('/api/v1/gate-passes', nrgp({ directReason: 'Urgent FG dispatch - approver on leave' }))
     assert.equal(res.status, 201)
     assert.equal(res.body.status, 'Approved')
     assert.equal(res.body.isDirectEntry, true)
-    const auditLog = (await admin.get('/api/v1/audit')).body.data
-    assert.ok(auditLog.some((a) => a.action === 'DIRECT_CREATE' && a.entityRef === res.body.passNo))
+    const auditLog = (await admin.get('/api/v1/audit?passType=NRGP')).body.data
+    assert.ok(auditLog.some((a) => a.action === 'DIRECT_CREATE' && a.entityRef === res.body.passNo && a.passType === 'NRGP'))
+  })
+
+  test('inward gate pass skips approval and routes directly to Security; Not Applicable options work', async () => {
+    const inw = await requester.post('/api/v1/gate-passes', {
+      type: 'INWARD',
+      vendorId: vendors[0].id,
+      poNumber: 'PO-2026-8881',
+      vehicleNo: 'TS-09-AB-1111',
+      freightTerms: 'Not Applicable',
+      insurance: 'Not Applicable',
+      items: [{ description: 'Raw Packaging', uom: 'Nos', quantity: 10, approxValue: 5000 }],
+    })
+    assert.equal(inw.status, 201, JSON.stringify(inw.body))
+    assert.equal(inw.body.status, 'Approved')
+    assert.equal(inw.body.gateStatus, 'AwaitingGate')
+    const entered = await security.post(`/api/v1/gate-passes/${inw.body.id}/gate`, { action: 'enter', remarks: 'Verified intact' })
+    assert.equal(entered.status, 200)
+    assert.equal(entered.body.gateStatus, 'Entered')
+  })
+
+  test('super admin can view users by role and toggle gate pass approvers', async () => {
+    const wfList = await admin.get('/api/v1/workflows')
+    assert.equal(wfList.status, 200)
+    assert.ok(Array.isArray(wfList.body.roles) && wfList.body.roles.length >= 4)
+    const approverRole = wfList.body.roles.find((r) => r.code === 'approver')
+    assert.ok(approverRole && approverRole.users.length >= 2)
+
+    const pendingPass = (await requester.post('/api/v1/gate-passes', nrgp({ sealNo: null }))).body
+    // Uncheck `approver` and keep only `prodApprover`
+    const upd = await admin.put('/api/v1/workflows/approvers', { approverIds: [prodApprover.user.id] })
+    assert.equal(upd.status, 200)
+    assert.deepEqual(upd.body.approverIds, [prodApprover.user.id])
+
+    const dashDisabled = await approver.get('/api/v1/dashboard')
+    assert.equal(dashDisabled.body.stats.pendingPasses, 0)
+    assert.equal((await approver.post(`/api/v1/gate-passes/${pendingPass.id}/decision`, { decision: 'Approved' })).status, 403)
+
+    // Re-enable `approver` -> can now see and approve passes of any department
+    await admin.put('/api/v1/workflows/approvers', { approverIds: [prodApprover.user.id, approver.user.id] })
+    const dashEnabled = await approver.get('/api/v1/dashboard')
+    assert.ok(dashEnabled.body.stats.pendingPasses >= 1)
+    const approved = await approver.post(`/api/v1/gate-passes/${pendingPass.id}/decision`, { decision: 'Approved' })
+    assert.equal(approved.status, 200)
+    assert.equal(approved.body.status, 'Approved')
+
+    // Super admin can also assign an employee from any other internal role (e.g. Store Person) as approver
+    const pass2 = (await requester.post('/api/v1/gate-passes', nrgp({ sealNo: null }))).body
+    await admin.put('/api/v1/workflows/approvers', { approverIds: [prodApprover.user.id, approver.user.id, store.user.id] })
+    const storeApproved = await store.post(`/api/v1/gate-passes/${pass2.id}/decision`, { decision: 'Approved' })
+    assert.equal(storeApproved.status, 200)
+    assert.equal(storeApproved.body.status, 'Approved')
+    // Restore default approvers
+    await admin.put('/api/v1/workflows/approvers', { approverIds: [prodApprover.user.id, approver.user.id] })
   })
 
   test('super admin direct creation: store movement and weighbridge are auto-approved without approvals', async () => {
@@ -274,22 +377,22 @@ describe('role scoping and elevated access', () => {
   })
 
   test('delete is soft, needs a reason, and blocks gate movement', async () => {
-    const p = (await store.post('/api/v1/gate-passes', nrgp({ directReason: 'Correction entry', sealNo: null }))).body
-    assert.equal((await store.del(`/api/v1/gate-passes/${p.id}`, {})).status, 400)
+    const p = (await admin.post('/api/v1/gate-passes', nrgp({ directReason: 'Correction entry', sealNo: null }))).body
+    assert.equal((await admin.del(`/api/v1/gate-passes/${p.id}`, {})).status, 400)
     assert.equal((await requester.del(`/api/v1/gate-passes/${p.id}`, { reason: 'x' })).status, 403)
-    assert.equal((await store.del(`/api/v1/gate-passes/${p.id}`, { reason: 'Duplicate entry' })).status, 200)
+    assert.equal((await admin.del(`/api/v1/gate-passes/${p.id}`, { reason: 'Duplicate entry' })).status, 200)
     assert.equal((await security.post(`/api/v1/gate-passes/${p.id}/gate`, { action: 'exit' })).status, 409)
-    const listed = (await store.get('/api/v1/gate-passes?onlyDeleted=true')).body.data
+    const listed = (await admin.get('/api/v1/gate-passes?onlyDeleted=true')).body.data
     assert.ok(listed.some((x) => x.id === p.id && x.deleteReason === 'Duplicate entry'))
   })
 
   test('bulk approve is all-or-nothing', async () => {
     const a = (await requester.post('/api/v1/gate-passes', nrgp({ sealNo: null }))).body
     const b = (await requester.post('/api/v1/gate-passes', nrgp({ sealNo: null }))).body
-    await approver.post(`/api/v1/gate-passes/${b.id}/decision`, { decision: 'Approved' })
-    assert.equal((await approver.post('/api/v1/gate-passes/decisions/bulk', { ids: [a.id, b.id] })).status, 409)
+    await prodApprover.post(`/api/v1/gate-passes/${b.id}/decision`, { decision: 'Approved' })
+    assert.equal((await prodApprover.post('/api/v1/gate-passes/decisions/bulk', { ids: [a.id, b.id] })).status, 409)
     assert.equal((await requester.get(`/api/v1/gate-passes/${a.id}`)).body.status, 'Pending')
-    assert.equal((await approver.post('/api/v1/gate-passes/decisions/bulk', { ids: [a.id] })).status, 200)
+    assert.equal((await prodApprover.post('/api/v1/gate-passes/decisions/bulk', { ids: [a.id] })).status, 200)
   })
 
   test('permission changes take effect and are audited; admin cannot lock themselves out', async () => {
@@ -310,7 +413,10 @@ describe('visitors', () => {
     gmpAcknowledged: true, signatureName: 'Rahul Verma',
   }
 
-  test('public application with health flag → approval → check-in/out', async () => {
+  test('public hosts dropdown & application with health flag → security/host approval → check-in/out', async () => {
+    const hostsRes = await ctx.api.get('/api/v1/public/hosts')
+    assert.equal(hostsRes.status, 200)
+    assert.ok(hostsRes.body.data.length >= 10)
     const noDetails = await ctx.api.post('/api/v1/public/visitors').send({ ...application, health: { ...application.health, details: '' } })
     assert.equal(noDetails.status, 400)
     const res = await ctx.api.post('/api/v1/public/visitors').send(application)
@@ -318,11 +424,14 @@ describe('visitors', () => {
     const status = await ctx.api.get(`/api/v1/public/visitors/${res.body.accessToken}`)
     assert.equal(status.body.status, 'Pending')
 
-    const list = (await approver.get('/api/v1/visitors?status=Pending')).body.data
+    const list = (await security.get('/api/v1/visitors?status=Pending')).body.data
     const v = list.find((x) => x.passNo === res.body.passNo)
     assert.equal(v.health.hasFlag, true)
+    // Unrelated approver (prodApprover) cannot see or approve Anita Mehta's visitor request
+    assert.ok(!(await prodApprover.get('/api/v1/visitors?status=Pending')).body.data.some((x) => x.id === v.id))
+    assert.equal((await prodApprover.post(`/api/v1/visitors/${v.id}/decision`, { decision: 'Approved' })).status, 403)
     assert.equal((await security.post(`/api/v1/visitors/${v.id}/check-in`)).status, 409) // not approved yet
-    await approver.post(`/api/v1/visitors/${v.id}/decision`, { decision: 'Approved' })
+    await security.post(`/api/v1/visitors/${v.id}/decision`, { decision: 'Approved' })
     const inRes = await security.post(`/api/v1/visitors/${v.id}/check-in`)
     assert.ok(inRes.body.inTime)
     const outRes = await security.post(`/api/v1/visitors/${v.id}/check-out`)
@@ -347,13 +456,13 @@ describe('masters, reports, dashboards', () => {
 
   test('reports export JSON, CSV and XLSX', async () => {
     const today = new Date().toISOString().slice(0, 10)
-    const json = await store.get(`/api/v1/reports/gate-passes?from=${today}&to=${today}`)
+    const json = await admin.get(`/api/v1/reports/gate-passes?from=${today}&to=${today}`)
     assert.equal(json.status, 200)
     assert.ok(json.body.rows.length > 0)
-    const csv = await store.get(`/api/v1/reports/gate-passes?from=${today}&to=${today}&format=csv`)
+    const csv = await admin.get(`/api/v1/reports/gate-passes?from=${today}&to=${today}&format=csv`)
     assert.match(csv.headers['content-type'], /text\/csv/)
     assert.match(csv.text, /Gate Pass No/)
-    const xlsx = await store.get(`/api/v1/reports/visitors?from=${today}&to=${today}&format=xlsx`).buffer(true)
+    const xlsx = await admin.get(`/api/v1/reports/visitors?from=${today}&to=${today}&format=xlsx`).buffer(true)
     assert.match(xlsx.headers['content-type'], /spreadsheetml/)
     assert.equal((await requester.get(`/api/v1/reports/gate-passes?from=${today}&to=${today}`)).status, 403)
   })

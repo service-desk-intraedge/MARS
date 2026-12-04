@@ -32,7 +32,7 @@ function PassQueue({ onChanged, onPreview, q = '' }) {
   const [selectedId, setSelectedId] = useState(null)
   const [checked, setChecked] = useState([])
   const [busy, setBusy] = useState(false)
-  const list = useApi(`/gate-passes${qs({ status: tab, q: q.trim() || undefined, limit: 200 })}`)
+  const list = useApi(`/gate-passes${qs({ status: tab, forApproval: 'true', q: q.trim() || undefined, limit: 200 })}`)
   const rows = list.data?.data || []
   const selected = rows.find((p) => p.id === selectedId) || rows[0]
   const detail = useApi(selected ? `/gate-passes/${selected.id}` : null)
@@ -226,8 +226,9 @@ function PassQueue({ onChanged, onPreview, q = '' }) {
 }
 
 function VisitorQueue({ onChanged, onPreview, q = '' }) {
-  const { toast } = useAuth()
-  const list = useApi(`/visitors${qs({ status: 'Pending', q: q.trim() || undefined })}`)
+  const { user, can, toast } = useAuth()
+  const mineOnly = !can('visitors') && user?.role !== 'admin'
+  const list = useApi(`/visitors${qs({ status: 'Pending', mine: mineOnly ? 'true' : undefined, q: q.trim() || undefined })}`)
   const [busy, setBusy] = useState(false)
   if (list.error) return <ErrorState error={list.error} onRetry={list.reload} />
   if (!list.data) return <Loading />
@@ -307,68 +308,13 @@ function VisitorQueue({ onChanged, onPreview, q = '' }) {
   )
 }
 
-function WeighmentQueue({ onChanged, onPreview, q = '' }) {
-  const { toast } = useAuth()
-  const list = useApi(`/weighbridge${qs({ status: 'Pending', q: q.trim() || undefined })}`)
-  const [busy, setBusy] = useState(false)
-  if (list.error) return <ErrorState error={list.error} onRetry={list.reload} />
-  if (!list.data) return <Loading />
-  const decide = (w) => async (decision, remarks, clear) => {
-    if (decision === 'Rejected' && !remarks.trim()) return toast('Remarks are required to reject', 'error')
-    setBusy(true)
-    try {
-      await api.post(`/weighbridge/${w.id}/decision`, { decision, remarks: remarks.trim() || null })
-      toast(`Weighment ${w.slipNo} ${decision.toLowerCase()}`)
-      clear()
-      list.reload()
-      onChanged()
-    } catch (err) {
-      toast(err.message, 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
-  if (!list.data.data.length) return <Card><div className="py-8 text-center text-sm text-slate-400">No pending weighments</div></Card>
-  return (
-    <div className="grid gap-4 md:grid-cols-2">
-      {list.data.data.map((w) => (
-        <Card key={w.id} title={`${w.slipNo} · ${w.gatePassNo}`}>
-          <div className="mb-4 flex items-start gap-4">
-            {w.photo ? (
-              <button
-                type="button"
-                onClick={() => onPreview({ src: w.photo, title: `Weighment Photo: Slip ${w.slipNo}` })}
-                className="group relative h-20 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-200 shadow-sm hover:ring-2 hover:ring-brand-500 transition"
-              >
-                <img src={w.photo} alt={`Slip ${w.slipNo}`} className="h-full w-full object-cover" />
-                <span className="absolute inset-x-0 bottom-0 bg-slate-900/60 py-0.5 text-[9px] text-center font-medium text-white">Scale Photo</span>
-              </button>
-            ) : (
-              <div className="flex h-20 w-24 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-400 border border-slate-200">
-                <Camera size={26} />
-              </div>
-            )}
-            <dl className="grid flex-1 grid-cols-2 gap-x-2 gap-y-1 text-sm">
-              <dt className="text-slate-500 text-xs">Party</dt><dd className="font-medium text-slate-800 text-xs truncate">{w.partyName || '—'}</dd>
-              <dt className="text-slate-500 text-xs">Material</dt><dd className="text-xs truncate">{w.material || '—'}</dd>
-              <dt className="text-slate-500 text-xs">Vehicle</dt><dd className="font-semibold text-xs">{w.vehicleNo}</dd>
-              <dt className="text-slate-500 text-xs">Gross / Tare</dt><dd className="text-xs">{w.gross} / {w.tare} kg</dd>
-              <dt className="text-slate-500 text-xs">Net Weight</dt><dd className="font-bold text-xs text-brand-600">{w.net} kg</dd>
-              <dt className="text-slate-500 text-xs">Recorded by</dt><dd className="text-xs">{w.recordedBy}</dd>
-            </dl>
-          </div>
-          <DecisionButtons onDecide={decide(w)} busy={busy} />
-        </Card>
-      ))}
-    </div>
-  )
-}
-
 export default function Approvals() {
-  const { searchQuery } = useAuth()
+  const { can, searchQuery } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
-  const kindParam = searchParams.get('tab') || 'passes'
-  const kind = ['passes', 'visitors', 'weigh'].includes(kindParam) ? kindParam : 'passes'
+  const canPasses = can('approvals')
+  const defaultTab = canPasses ? 'passes' : 'visitors'
+  const kindParam = searchParams.get('tab') || defaultTab
+  const kind = ['passes', 'visitors'].includes(kindParam) && (kindParam !== 'passes' || canPasses) ? kindParam : defaultTab
   const q = searchQuery || searchParams.get('q') || ''
   const [changes, setChanges] = useState(0)
   const [previewPhoto, setPreviewPhoto] = useState(null)
@@ -384,15 +330,16 @@ export default function Approvals() {
     })
   }
 
+  const tabs = [
+    ...(canPasses ? [['passes', 'Gate Passes', s?.pendingPasses]] : []),
+    ['visitors', 'Visitors', s?.pendingVisitors],
+  ]
+
   return (
     <>
-      <PageHeader crumbs={['Approvals']} title="Pending Approvals" subtitle="Review gate passes, visitor requests and weighments awaiting your decision." />
+      <PageHeader crumbs={['Approvals']} title="Pending Approvals" subtitle="Review gate passes and visitor requests awaiting your decision." />
       <div className="mb-6 flex flex-wrap gap-2 sm:gap-3">
-        {[
-          ['passes', 'Gate Passes', s?.pendingPasses],
-          ['visitors', 'Visitors', s?.pendingVisitors],
-          ['weigh', 'Weighbridge', s?.pendingWeighments],
-        ].map(([k, l, n]) => (
+        {tabs.map(([k, l, n]) => (
           <button
             key={k}
             onClick={() => handleTabChange(k)}
@@ -417,9 +364,8 @@ export default function Approvals() {
           </button>
         ))}
       </div>
-      {kind === 'passes' && <PassQueue onChanged={onChanged} onPreview={setPreviewPhoto} q={q} />}
+      {kind === 'passes' && canPasses && <PassQueue onChanged={onChanged} onPreview={setPreviewPhoto} q={q} />}
       {kind === 'visitors' && <VisitorQueue onChanged={onChanged} onPreview={setPreviewPhoto} q={q} />}
-      {kind === 'weigh' && <WeighmentQueue onChanged={onChanged} onPreview={setPreviewPhoto} q={q} />}
 
       {previewPhoto && (
         <ImagePreviewModal

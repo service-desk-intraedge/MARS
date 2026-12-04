@@ -6,7 +6,7 @@ import multer from 'multer'
 import { config } from '../config.js'
 import { nextDocumentNo, one, query, tx } from '../db.js'
 import { seesAll } from '../lib/auth.js'
-import { addTimeline, approverIds, audit, notify, sendEmails } from '../lib/events.js'
+import { addTimeline, approverIds, audit, notify, securityIds, sendEmails } from '../lib/events.js'
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js'
 import { PASS_TYPES, decisionSchema, gatePassSchema, idParam, listQuerySchema, normaliseVehicle, reasonSchema, z } from '../lib/validators.js'
 
@@ -45,6 +45,7 @@ export function toPass(r) {
     freightTerms: r.freight_terms,
     freightAmount: r.freight_amount,
     insurance: r.insurance,
+    insuranceDetails: r.insurance_details || null,
     noOfPackages: r.no_of_packages,
     poNumber: r.po_number,
     inwardDate: r.inward_date,
@@ -76,18 +77,54 @@ const canViewPass = (user, row) => seesAll(user) || row.requester_id === user.id
 async function loadFullPass(id, user) {
   const row = await one(`${SELECT_PASS} WHERE gp.id = $1`, [id])
   if (!row || !canViewPass(user, row)) throw notFound('Gate pass not found')
-  const [items, attachments, timeline, weighments] = await Promise.all([
+  const [items, attachments, timeline, weighments, rgpReturns] = await Promise.all([
     query(`SELECT id, line_no, material_id, description, uom_code, quantity, approx_value, remarks FROM gate_pass_items WHERE gate_pass_id = $1 ORDER BY line_no`, [id]),
     query(`SELECT id, original_name, mime_type, size_bytes, uploaded_at FROM attachments WHERE gate_pass_id = $1 ORDER BY id`, [id]),
     query(`SELECT event, actor_name, remarks, created_at FROM approval_timeline WHERE entity_type = 'gate_pass' AND entity_id = $1 ORDER BY created_at, id`, [id]),
     query(`SELECT slip_no, net_weight, gross_weight, tare_weight, status FROM weighbridge_entries WHERE gate_pass_id = $1 ORDER BY id DESC`, [id]),
+    row.gate_pass_type === 'RGP'
+      ? query(
+          `SELECT id, trip_no, returned_qty, total_outward_qty, cumulative_qty, balance_qty, variance_status, vehicle_no, driver_name, remarks, recorded_by_name, created_at
+             FROM rgp_return_entries
+            WHERE gate_pass_id = $1
+            ORDER BY trip_no ASC`,
+          [id],
+        )
+      : Promise.resolve({ rows: [] }),
   ])
+  const totalOutwardQty = Number(items.rows.reduce((acc, i) => acc + Number(i.quantity || 0), 0).toFixed(3))
+  const totalReturnedQty = Number(rgpReturns.rows.reduce((acc, r) => acc + Number(r.returned_qty || 0), 0).toFixed(3))
+  const balanceQty = Math.max(0, Number((totalOutwardQty - totalReturnedQty).toFixed(3)))
+  const excessQty = Math.max(0, Number((totalReturnedQty - totalOutwardQty).toFixed(3)))
   return {
     ...toPass(row),
     items: items.rows.map((i) => ({ id: i.id, lineNo: i.line_no, materialId: i.material_id, description: i.description, uom: i.uom_code, quantity: i.quantity, approxValue: i.approx_value, remarks: i.remarks })),
     attachments: attachments.rows.map((a) => ({ id: a.id, name: a.original_name, mimeType: a.mime_type, size: a.size_bytes, uploadedAt: a.uploaded_at })),
     timeline: timeline.rows.map((t) => ({ event: t.event, actor: t.actor_name, remarks: t.remarks, at: t.created_at })),
     weighments: weighments.rows.map((w) => ({ slipNo: w.slip_no, gross: w.gross_weight, tare: w.tare_weight, net: w.net_weight, status: w.status })),
+    rgpReturns: rgpReturns.rows.map((r) => ({
+      id: r.id,
+      tripNo: r.trip_no,
+      returnedQty: Number(r.returned_qty),
+      totalOutwardQty: Number(r.total_outward_qty),
+      cumulativeQty: Number(r.cumulative_qty),
+      balanceQty: Number(r.balance_qty),
+      varianceStatus: r.variance_status,
+      vehicleNo: r.vehicle_no || null,
+      driverName: r.driver_name || null,
+      remarks: r.remarks,
+      recordedBy: r.recorded_by_name,
+      createdAt: r.created_at,
+    })),
+    rgpSummary: row.gate_pass_type === 'RGP'
+      ? {
+          totalOutwardQty,
+          totalReturnedQty,
+          balanceQty,
+          excessQty,
+          isClosed: row.gate_status === 'Returned' || Boolean(row.returned_at),
+        }
+      : null,
   }
 }
 
@@ -99,7 +136,11 @@ router.get('/', async (req, res) => {
     const where = []
     const params = []
     const p = (v) => (params.push(v), `$${params.length}`)
-    if (!seesAll(req.user)) where.push(`gp.requester_id = ${p(req.user.id)}`)
+    if (!seesAll(req.user)) {
+      where.push(`gp.requester_id = ${p(req.user.id)}`)
+    } else if (req.user.role !== 'admin' && !req.user.isPassApprover && (q.forApproval === 'true' || req.user.role === 'approver')) {
+      where.push(q.forApproval === 'true' ? 'false' : `gp.requester_id = ${p(req.user.id)}`)
+    }
     if (q.type) where.push(`gp.gate_pass_type = ${p(q.type)}`)
     if (withStatus && q.status) where.push(`gp.status = ${p(q.status)}`)
     if (q.from) where.push(`gp.created_at >= ${p(q.from)}::date`)
@@ -183,7 +224,7 @@ async function writeTypeDetails(db, id, d) {
 }
 
 const passColumns = (d) => [
-  d.vendorId || null, d.purpose, d.despatchedThrough, d.lrRrNo, d.freightTerms || null, d.freightAmount ?? null, d.insurance || null, d.noOfPackages ?? null,
+  d.vendorId || null, d.purpose, d.despatchedThrough, d.lrRrNo, d.freightTerms || null, d.freightTerms === 'Not Applicable' ? null : (d.freightAmount ?? null), d.insurance || null, d.insurance === 'Not Applicable' ? null : (d.insuranceDetails || null), d.noOfPackages ?? null,
   d.poNumber, d.inwardDate || null, d.vehicleNo ? normaliseVehicle(d.vehicleNo) : null, d.driverName, d.invoiceNo, d.sealNo,
   d.items.reduce((s, i) => s + i.approxValue, 0), d.photo || null, d.selectedGstin || null,
 ]
@@ -212,14 +253,24 @@ router.post('/', async (req, res) => {
   const id = await tx(async (db) => {
     await assertActiveVendor(db, d.vendorId)
     const passNo = await nextDocumentNo(db, PASS_TYPES[d.type].prefix)
+    const isInwardDirect = d.type === 'INWARD' && !direct
+    const approvedNow = direct || isInwardDirect
+    const initialStatus = approvedNow ? 'Approved' : 'Pending'
+    const initialGateStatus = approvedNow && d.type !== 'STORE' ? 'AwaitingGate' : 'NotReady'
+    const decidedAt = approvedNow ? new Date() : null
+    const approvedBy = direct ? user.id : null
+    const decisionRemarks = isInwardDirect
+      ? 'Routed directly to Security for verification'
+      : null
+
     const { rows } = await db.query(
       `INSERT INTO gate_passes (pass_no, gate_pass_type, status, gate_status, is_direct_entry, requester_id, department,
-          vendor_id, purpose, despatched_through, lr_rr_no, freight_terms, freight_amount, insurance, no_of_packages,
-          po_number, inward_date, vehicle_no, driver_name, invoice_no, seal_no, total_value, photo, selected_gstin, approved_by, decided_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING id`,
+          vendor_id, purpose, despatched_through, lr_rr_no, freight_terms, freight_amount, insurance, insurance_details, no_of_packages,
+          po_number, inward_date, vehicle_no, driver_name, invoice_no, seal_no, total_value, photo, selected_gstin, approved_by, decided_at, decision_remarks)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28) RETURNING id`,
       [
-        passNo, d.type, direct ? 'Approved' : 'Pending', direct && d.type !== 'STORE' ? 'AwaitingGate' : 'NotReady', direct, user.id, user.department,
-        ...passColumns(d), direct ? user.id : null, direct ? new Date() : null,
+        passNo, d.type, initialStatus, initialGateStatus, direct, user.id, user.department,
+        ...passColumns(d), approvedBy, decidedAt, decisionRemarks,
       ],
     )
     const newId = rows[0].id
@@ -228,6 +279,9 @@ router.post('/', async (req, res) => {
       const reason = d.directReason || (isAdminStore ? 'Super Admin direct store movement' : 'Direct entry')
       await addTimeline(db, { entityType: 'gate_pass', entityId: newId, event: 'DirectEntry', actor: user, remarks: reason })
       await audit(db, { actor: user, action: 'DIRECT_CREATE', entityType: d.type === 'STORE' ? 'store_movement' : 'gate_pass', entityRef: passNo, reason, ip: req.ip })
+    } else if (isInwardDirect) {
+      await addTimeline(db, { entityType: 'gate_pass', entityId: newId, event: 'Submitted', actor: user, remarks: 'Routed directly to Security for verification' })
+      mails = await notify(db, await securityIds(db), `${passNo} (Inward) from ${user.name} is ready at the gate for security verification`, `/gate`)
     } else {
       await addTimeline(db, { entityType: 'gate_pass', entityId: newId, event: 'Submitted', actor: user })
       mails = await notify(db, await approverIds(db), `${passNo} from ${user.name} is awaiting your approval`, `/pass/${newId}`)
@@ -254,9 +308,9 @@ router.put('/:id', async (req, res) => {
     await assertActiveVendor(db, d.vendorId)
     await db.query(
       `UPDATE gate_passes SET vendor_id=$1, purpose=$2, despatched_through=$3, lr_rr_no=$4, freight_terms=$5, freight_amount=$6, insurance=$7,
-          no_of_packages=$8, po_number=$9, inward_date=$10, vehicle_no=$11, driver_name=$12, invoice_no=$13, seal_no=$14, total_value=$15, photo=$16, selected_gstin=$17,
+          insurance_details=$8, no_of_packages=$9, po_number=$10, inward_date=$11, vehicle_no=$12, driver_name=$13, invoice_no=$14, seal_no=$15, total_value=$16, photo=$17, selected_gstin=$18,
           status='Pending', approved_by=NULL, decided_at=NULL, decision_remarks=NULL, updated_at=now()
-        WHERE id=$18`,
+        WHERE id=$19`,
       [...passColumns(d), id],
     )
     await writeTypeDetails(db, id, d)
@@ -298,9 +352,14 @@ router.post('/:id/revise-date', async (req, res) => {
 
 
 // ───────── approvals ─────────
+async function canApprovePass(db, user) {
+  return user.role === 'admin' || (user.permissions.has('approvals') && Boolean(user.isPassApprover))
+}
+
 async function decideOne(db, id, { decision, remarks }, user) {
-  const cur = (await db.query('SELECT id, pass_no, status, requester_id, deleted_at, gate_pass_type FROM gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
+  const cur = (await db.query('SELECT id, pass_no, status, requester_id, department, deleted_at, gate_pass_type FROM gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
   if (!cur || cur.deleted_at) throw notFound(`Gate pass ${id} not found`)
+  if (!(await canApprovePass(db, user, cur))) throw forbidden()
   if (cur.status !== 'Pending') throw conflict(`${cur.pass_no} is already ${cur.status.toLowerCase()}`)
   if (cur.requester_id === user.id && user.role !== 'admin') throw forbidden(`You cannot approve your own request (${cur.pass_no})`)
   const gate = decision === 'Approved' && cur.gate_pass_type !== 'STORE' ? 'AwaitingGate' : 'NotReady'
@@ -313,7 +372,6 @@ async function decideOne(db, id, { decision, remarks }, user) {
 }
 
 router.post('/:id/decision', async (req, res) => {
-  if (!req.user.permissions.has('approvals')) throw forbidden()
   const id = idParam(req.params.id)
   const body = parse(decisionSchema, req.body)
   const mails = await tx((db) => decideOne(db, id, body, req.user))
@@ -322,7 +380,6 @@ router.post('/:id/decision', async (req, res) => {
 })
 
 router.post('/decisions/bulk', async (req, res) => {
-  if (!req.user.permissions.has('approvals')) throw forbidden()
   const { ids, remarks } = parse(z.object({ ids: z.array(z.coerce.number().int().positive()).min(1).max(100), remarks: z.string().trim().max(500).optional() }), req.body)
   // All-or-nothing: if any request cannot be approved, none are.
   const mails = await tx(async (db) => {
@@ -356,6 +413,9 @@ const gateSchema = z.object({
   sealNo: z.string().trim().max(50).optional(),
   remarks: z.string().trim().max(500).optional(),
   photo: z.string().optional().nullable(),
+  returnedQty: z.coerce.number().positive('Returned quantity must be greater than 0').optional(),
+  vehicleNo: z.string().trim().max(40).optional(),
+  driverName: z.string().trim().max(100).optional(),
 })
 
 class SealMismatch extends Error {}
@@ -363,7 +423,8 @@ class SealMismatch extends Error {}
 router.post('/:id/gate', async (req, res) => {
   if (!req.user.permissions.has('gate')) throw forbidden()
   const id = idParam(req.params.id)
-  const { action, sealNo, remarks, photo } = parse(gateSchema, req.body)
+  const { action, sealNo, remarks, photo, returnedQty, vehicleNo, driverName } = parse(gateSchema, req.body)
+  let returnVerification = null
   try {
     await tx(async (db) => {
       const p = (await db.query('SELECT * FROM gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
@@ -372,6 +433,8 @@ router.post('/:id/gate', async (req, res) => {
       if (p.status !== 'Approved') throw conflict(`Gate pass is ${p.status} - movement not allowed`)
       const dir = PASS_TYPES[p.gate_pass_type].direction
       let next
+      let timelineEvent
+      let timelineRemarks = remarks
       if (action === 'exit') {
         if (dir !== 'Outward' || p.gate_status !== 'AwaitingGate') throw conflict('Exit is not valid for this pass in its current state')
         if (p.seal_no) {
@@ -379,29 +442,82 @@ router.post('/:id/gate', async (req, res) => {
           if (sealNo.toUpperCase() !== p.seal_no.toUpperCase()) throw new SealMismatch()
         }
         next = 'Exited'
+        timelineEvent = 'GateExited'
       } else if (action === 'enter') {
         if (dir !== 'Inward' || p.gate_status !== 'AwaitingGate') throw conflict('Entry is not valid for this pass in its current state')
         next = 'Entered'
+        timelineEvent = 'GateEntered'
       } else {
         if (p.gate_pass_type !== 'RGP' || p.gate_status !== 'Exited') throw conflict('Only RGP items that have exited can be marked returned')
-        next = 'Returned'
-        await db.query('UPDATE rgp_details SET returned_at = now(), returned_remarks = $1 WHERE gate_pass_id = $2', [remarks || null, id])
+        const outwardRes = (await db.query('SELECT COALESCE(SUM(quantity), 0)::float AS total_qty FROM gate_pass_items WHERE gate_pass_id = $1', [id])).rows[0]
+        const prevRes = (await db.query('SELECT COALESCE(SUM(returned_qty), 0)::float AS prev_qty, COALESCE(MAX(trip_no), 0)::int AS max_trip FROM rgp_return_entries WHERE gate_pass_id = $1', [id])).rows[0]
+        const firstTripRes = (await db.query('SELECT vehicle_no, driver_name FROM rgp_return_entries WHERE gate_pass_id = $1 ORDER BY trip_no ASC LIMIT 1', [id])).rows[0]
+        const totalOutwardQty = Number(Number(outwardRes?.total_qty || 0).toFixed(3))
+        const prevQty = Number(Number(prevRes?.prev_qty || 0).toFixed(3))
+        const remainingBefore = Math.max(0, Number((totalOutwardQty - prevQty).toFixed(3)))
+        const qtyNow = returnedQty !== undefined ? Number(Number(returnedQty).toFixed(3)) : (remainingBefore > 0 ? remainingBefore : totalOutwardQty)
+        const cumulativeQty = Number((prevQty + qtyNow).toFixed(3))
+        const balanceQty = Math.max(0, Number((totalOutwardQty - cumulativeQty).toFixed(3)))
+        const excessQty = Math.max(0, Number((cumulativeQty - totalOutwardQty).toFixed(3)))
+        const varianceStatus = cumulativeQty < totalOutwardQty ? 'LESS' : cumulativeQty > totalOutwardQty ? 'MORE' : 'EXACT'
+        const tripNo = Number(prevRes?.max_trip || 0) + 1
+        const finalVehicleNo = vehicleNo && vehicleNo.trim() ? vehicleNo.trim().toUpperCase() : (firstTripRes?.vehicle_no || p.vehicle_no || null)
+        const finalDriverName = driverName && driverName.trim() ? driverName.trim() : (firstTripRes?.driver_name || p.driver_name || null)
+
+        await db.query(
+          `INSERT INTO rgp_return_entries
+             (gate_pass_id, trip_no, returned_qty, total_outward_qty, cumulative_qty, balance_qty, variance_status, vehicle_no, driver_name, remarks, recorded_by, recorded_by_name)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          [id, tripNo, qtyNow, totalOutwardQty, cumulativeQty, balanceQty, varianceStatus, finalVehicleNo, finalDriverName, remarks || null, req.user.id, req.user.name],
+        )
+
+        let message
+        if (varianceStatus === 'LESS') {
+          message = `Trip #${tripNo}: Partial return recorded (${qtyNow} received; cumulative ${cumulativeQty} of ${totalOutwardQty}). Balance ${balanceQty} remaining — RGP stays OPEN.`
+        } else if (varianceStatus === 'MORE') {
+          message = `Trip #${tripNo}: Excess quantity verified (${qtyNow} received; cumulative ${cumulativeQty} vs ${totalOutwardQty}, +${excessQty} extra). Balance is 0 — RGP is now CLOSED.`
+        } else {
+          message = `Trip #${tripNo}: Exact quantity verified (${qtyNow} received; cumulative ${cumulativeQty} of ${totalOutwardQty}). Balance is 0 — RGP is now CLOSED.`
+        }
+
+        returnVerification = {
+          tripNo,
+          returnedQty: qtyNow,
+          totalOutwardQty,
+          cumulativeQty,
+          balanceQty,
+          excessQty,
+          varianceStatus,
+          closed: balanceQty === 0,
+          message,
+        }
+
+        if (balanceQty === 0) {
+          next = 'Returned'
+          timelineEvent = 'GateReturned'
+          await db.query('UPDATE rgp_details SET returned_at = now(), returned_remarks = $1 WHERE gate_pass_id = $2', [remarks || null, id])
+        } else {
+          next = 'Exited'
+          timelineEvent = 'GatePartialReturn'
+        }
+        timelineRemarks = remarks ? `${message} Notes: ${remarks}` : message
       }
       await db.query('UPDATE gate_passes SET gate_status = $1, gate_photo = coalesce($2, gate_photo), updated_at = now() WHERE id = $3', [next, photo || null, id])
-      await addTimeline(db, { entityType: 'gate_pass', entityId: id, event: `Gate${next}`, actor: req.user, remarks })
+      await addTimeline(db, { entityType: 'gate_pass', entityId: id, event: timelineEvent, actor: req.user, remarks: timelineRemarks })
     })
   } catch (err) {
     if (!(err instanceof SealMismatch)) throw err
     // Record the mismatch and alert approvers, then refuse the movement.
     const mails = await tx(async (db) => {
-      const p = (await db.query('SELECT pass_no, approved_by FROM gate_passes WHERE id = $1', [id])).rows[0]
+      const p = (await db.query('SELECT pass_no, department, approved_by FROM gate_passes WHERE id = $1', [id])).rows[0]
       await addTimeline(db, { entityType: 'gate_pass', entityId: id, event: 'SealMismatch', actor: req.user, remarks: `Seal presented: ${sealNo}` })
       return notify(db, [p.approved_by, ...(await approverIds(db))], `Seal mismatch at gate for ${p.pass_no} - vehicle held`, `/pass/${id}`)
     })
     sendEmails(mails)
     throw conflict('Seal number does not match - hold the vehicle; approval is required before movement')
   }
-  res.json(await loadFullPass(id, req.user))
+  const full = await loadFullPass(id, req.user)
+  res.json(returnVerification ? { ...full, returnVerification } : full)
 })
 
 // ───────── attachments ─────────

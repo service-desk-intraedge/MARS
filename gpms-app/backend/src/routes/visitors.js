@@ -4,7 +4,7 @@ import rateLimit from 'express-rate-limit'
 import { config } from '../config.js'
 import { nextDocumentNo, one, query, tx } from '../db.js'
 import { authenticate } from '../lib/auth.js'
-import { addTimeline, approverIds, notify, sendEmails } from '../lib/events.js'
+import { addTimeline, notify, securityIds, sendEmails } from '../lib/events.js'
 import { conflict, forbidden, notFound, parse } from '../lib/http.js'
 import { idParam, optText, z } from '../lib/validators.js'
 
@@ -23,6 +23,10 @@ const toVisitor = (r) => ({
   contactNo: r.contact_no,
   comingFrom: r.coming_from,
   hostName: r.host_name,
+  hostUserId: r.host_user_id || null,
+  hostEmail: r.host_email || null,
+  visitorEmail: r.visitor_email || null,
+  quizPassed: Boolean(r.quiz_passed),
   purpose: r.purpose,
   visitType: r.visit_type || (r.purpose?.includes('Factory Visit') ? 'Factory Visit' : 'General Visit'),
   shoeSize: r.shoe_size || null,
@@ -55,7 +59,9 @@ const applySchema = z
   .object({
     name: z.string().trim().min(1, 'Name is required').max(100),
     contactNo: z.string().trim().regex(/^\d{10}$/, 'Enter a 10-digit mobile number'),
+    visitorEmail: z.email().trim().optional().nullable().or(z.literal('').transform(() => null)),
     comingFrom: z.string().trim().min(1, 'Company is required').max(150),
+    hostUserId: z.coerce.number().int().positive().optional().nullable(),
     hostName: z.string().trim().min(1, 'Whom to meet is required').max(100),
     purpose: optText(300),
     visitType: z.enum(['General Visit', 'Factory Visit']).optional().default('General Visit'),
@@ -64,6 +70,7 @@ const applySchema = z
     safetyChecklist: z.any().optional().nullable(),
     laptopDetails: optText(150),
     photo: z.string().optional().nullable(),
+    quizPassed: z.boolean().optional().default(true),
     health: z.object({
       skinDisease: z.boolean(),
       eyeDisease: z.boolean(),
@@ -79,10 +86,29 @@ const applySchema = z
     path: ['health', 'details'],
     message: 'Please give brief details',
   })
-  .refine((d) => d.signatureName === d.name, {
+  .refine((d) => d.signatureName.trim().toLowerCase() === d.name.trim().toLowerCase(), {
     path: ['signatureName'],
     message: 'Signature must match your name exactly',
   })
+
+publicRouter.get('/hosts', async (_req, res) => {
+  const { rows } = await query(
+    `SELECT u.id, u.name, u.email, u.department, r.name AS role_name
+       FROM users u
+       JOIN roles r ON r.id = u.role_id
+      WHERE u.is_active = true AND r.code <> 'vendor'
+      ORDER BY COALESCE(u.department, 'General'), u.name`,
+  )
+  res.json({
+    data: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      email: r.email,
+      department: r.department || 'General',
+      role: r.role_name,
+    })),
+  })
+})
 
 publicRouter.post('/visitors', limiter, async (req, res) => {
   const d = parse(applySchema, req.body)
@@ -90,18 +116,24 @@ publicRouter.post('/visitors', limiter, async (req, res) => {
   let mails = []
   const passNo = await tx(async (db) => {
     const no = await nextDocumentNo(db, 'VIS')
-    const host = (await db.query('SELECT id FROM users WHERE lower(name) = lower($1) AND is_active LIMIT 1', [d.hostName])).rows[0]
+    const host = d.hostUserId
+      ? (await db.query('SELECT id, name, email FROM users WHERE id = $1 AND is_active LIMIT 1', [d.hostUserId])).rows[0]
+      : (await db.query('SELECT id, name, email FROM users WHERE lower(name) = lower($1) AND is_active LIMIT 1', [d.hostName])).rows[0]
+    const resolvedHostName = host?.name || d.hostName
+    const resolvedHostEmail = host?.email || null
     const { rows } = await db.query(
-      `INSERT INTO visitor_gate_passes (pass_no, access_token, visitor_name, contact_no, coming_from, host_user_id, host_name, purpose, laptop_details, photo, visit_type, shoe_size, ppe_requirements, safety_checklist)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+      `INSERT INTO visitor_gate_passes (pass_no, access_token, visitor_name, contact_no, visitor_email, coming_from, host_user_id, host_name, host_email, purpose, laptop_details, photo, visit_type, shoe_size, ppe_requirements, safety_checklist, quiz_passed)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
       [
         no,
         accessToken,
         d.name,
         d.contactNo,
+        d.visitorEmail || null,
         d.comingFrom,
         host?.id || null,
-        d.hostName,
+        resolvedHostName,
+        resolvedHostEmail,
         d.purpose,
         d.laptopDetails,
         d.photo || null,
@@ -109,6 +141,7 @@ publicRouter.post('/visitors', limiter, async (req, res) => {
         d.shoeSize || null,
         d.ppeRequirements ? JSON.stringify(d.ppeRequirements) : null,
         d.safetyChecklist ? JSON.stringify(d.safetyChecklist) : null,
+        Boolean(d.quizPassed),
       ],
     )
     const id = rows[0].id
@@ -120,11 +153,14 @@ publicRouter.post('/visitors', limiter, async (req, res) => {
     )
     await addTimeline(db, { entityType: 'visitor', entityId: id, event: 'Submitted', actor: { id: null, name: d.name } })
     const flagged = h.skinDisease || h.eyeDisease || h.respiratoryDisease || h.allergies || h.typhoidHistory
+    const secIds = await securityIds(db)
     mails = await notify(
       db,
-      [host?.id, ...(await approverIds(db))],
-      flagged ? `Visitor ${d.name} (${d.comingFrom}) declared a health condition - review needed` : `Visitor ${d.name} (${d.comingFrom}) requested entry to meet ${d.hostName}`,
-      '/approvals',
+      [host?.id, ...secIds],
+      flagged
+        ? `Visitor ${d.name} (${d.comingFrom}) declared a health condition — review needed (Host: ${resolvedHostName})`
+        : `Visitor ${d.name} (${d.comingFrom}) requested entry to meet ${resolvedHostName}`,
+      '/approvals?tab=visitors',
     )
     return no
   })
@@ -159,22 +195,39 @@ publicRouter.get('/lookup', limiter, async (req, res) => {
 })
 
 publicRouter.get('/visitors/:token', async (req, res) => {
-  const r = await one('SELECT pass_no, visitor_name, host_name, status, in_time, out_time FROM visitor_gate_passes WHERE access_token = $1', [req.params.token])
+  const r = await one(
+    `SELECT v.pass_no, v.visitor_name, v.host_name, v.status, v.in_time, v.out_time, v.decision_remarks, d.name AS decided_by_name
+       FROM visitor_gate_passes v
+       LEFT JOIN users d ON d.id = v.decided_by
+      WHERE v.access_token = $1`,
+    [req.params.token],
+  )
   if (!r) throw notFound('Visitor pass not found')
-  res.json({ passNo: r.pass_no, name: r.visitor_name, hostName: r.host_name, status: r.status, inTime: r.in_time, outTime: r.out_time })
+  res.json({
+    passNo: r.pass_no,
+    name: r.visitor_name,
+    hostName: r.host_name,
+    status: r.status,
+    decidedBy: r.decided_by_name || null,
+    decisionRemarks: r.decision_remarks || null,
+    inTime: r.in_time,
+    outTime: r.out_time,
+  })
 })
 
-// ───────── staff ─────────
+// ───────── staff & hosts ─────────
 export const router = Router()
 router.use(authenticate)
 
 router.get('/', async (req, res) => {
   const p = req.user.permissions
-  if (!p.has('visitors') && !p.has('approvals') && !p.has('reports')) throw forbidden()
+  const canSeeAllVisitors = req.user.role === 'admin' || p.has('visitors') || p.has('reports')
+  const mineOnly = req.query.mine === 'true' || !canSeeAllVisitors
   const q = parse(
     z.object({
       status: z.enum(['Pending', 'Approved', 'Rejected']).optional(),
       inside: z.enum(['true']).optional(),
+      mine: z.enum(['true', 'false']).optional(),
       from: z.iso.date().optional(),
       to: z.iso.date().optional(),
       q: optText(100),
@@ -185,6 +238,7 @@ router.get('/', async (req, res) => {
   const where = []
   const params = []
   const add = (sql, v) => (params.push(v), where.push(sql.replace('?', `$${params.length}`)))
+  if (mineOnly) add('v.host_user_id = ?', req.user.id)
   if (q.status) add('v.status = ?', q.status)
   if (q.inside) where.push('v.in_time IS NOT NULL AND v.out_time IS NULL')
   if (q.from) add('v.created_at >= ?::date', q.from)
@@ -197,36 +251,56 @@ router.get('/', async (req, res) => {
   }
   const { rows } = await query(`${SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY v.created_at DESC LIMIT ${q.limit}`, params)
 
-  // System-wide counts for visitor register metrics & tabs
-  const statsRes = await query(`
-    SELECT 
+  // System-wide counts for security/admin, or host-scoped counts for individual hosts
+  const statsWhere = mineOnly ? `WHERE host_user_id = $1` : ''
+  const statsRes = await query(
+    `SELECT 
       COUNT(*)::int AS total,
       COUNT(*) FILTER (WHERE in_time IS NOT NULL AND out_time IS NULL)::int AS inside,
       COUNT(*) FILTER (WHERE status = 'Pending')::int AS pending,
       COUNT(*) FILTER (WHERE status = 'Approved')::int AS approved,
       COUNT(*) FILTER (WHERE status = 'Rejected')::int AS rejected,
       COUNT(*) FILTER (WHERE visit_type = 'Factory Visit' OR purpose ILIKE '%Factory Visit%')::int AS factory
-    FROM visitor_gate_passes
-  `)
+    FROM visitor_gate_passes ${statsWhere}`,
+    mineOnly ? [req.user.id] : [],
+  )
   const counts = statsRes.rows[0] || { total: 0, inside: 0, pending: 0, approved: 0, rejected: 0, factory: 0 }
 
   res.json({ data: rows.map(toVisitor), counts })
 })
 
 router.post('/:id/decision', async (req, res) => {
-  if (!req.user.permissions.has('approvals')) throw forbidden()
   const id = idParam(req.params.id)
   const { decision, remarks } = parse(
     z.object({ decision: z.enum(['Approved', 'Rejected']), remarks: optText(500) }).refine((d) => d.decision === 'Approved' || d.remarks, { path: ['remarks'], message: 'Remarks are required to reject' }),
     req.body,
   )
+  let mails = []
   await tx(async (db) => {
-    const v = (await db.query('SELECT status FROM visitor_gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
+    const v = (await db.query('SELECT pass_no, visitor_name, visitor_email, host_user_id, host_name, status FROM visitor_gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
     if (!v) throw notFound('Visitor pass not found')
+    const isHost = v.host_user_id && Number(v.host_user_id) === Number(req.user.id)
+    const isAllowed = req.user.role === 'admin' || req.user.permissions.has('visitors') || isHost
+    if (!isAllowed) throw forbidden('Only the selected host or Security can approve/reject this visitor request')
     if (v.status !== 'Pending') throw conflict(`Visitor request is already ${v.status.toLowerCase()}`)
     await db.query('UPDATE visitor_gate_passes SET status = $1, decided_by = $2, decided_at = now(), decision_remarks = $3 WHERE id = $4', [decision, req.user.id, remarks, id])
     await addTimeline(db, { entityType: 'visitor', entityId: id, event: decision, actor: req.user, remarks })
+
+    // Notify host & security of the decision outcome (approval by either Host or Security is sufficient)
+    const secIds = await securityIds(db)
+    const notifyUsers = [v.host_user_id, ...secIds].filter((uid) => uid && Number(uid) !== Number(req.user.id))
+    if (notifyUsers.length) {
+      mails.push(...(await notify(db, notifyUsers, `Visitor pass ${v.pass_no} (${v.visitor_name}) was ${decision.toLowerCase()} by ${req.user.name}`, '/visitors')))
+    }
+    if (v.visitor_email) {
+      mails.push({
+        to: v.visitor_email,
+        subject: `GPMS Visitor Pass ${v.pass_no}: ${decision}`,
+        text: `Dear ${v.visitor_name},\n\nYour visitor gate pass request (${v.pass_no}) to meet ${v.host_name} has been ${decision.toLowerCase()} by ${req.user.name}.${remarks ? `\nRemarks: ${remarks}` : ''}\n\nThank you.`,
+      })
+    }
   })
+  sendEmails(mails)
   res.json(toVisitor(await one(`${SELECT} WHERE v.id = $1`, [id])))
 })
 

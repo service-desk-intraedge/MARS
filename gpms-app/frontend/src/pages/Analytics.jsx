@@ -631,14 +631,32 @@ function StandardAnalyticsView({ data, error, reload, range, setRange }) {
 
       {/* High-Level Business KPI Grid */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6 mb-6">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Gate Passes</div>
-          <div className="mt-2 text-2xl font-bold text-slate-900">{t.passes}</div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-            <span className="text-emerald-600 font-semibold">{t.approved} app.</span>
-            <span>·</span>
-            <span className="text-amber-600 font-semibold">{t.pending} pend.</span>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Gate Passes</div>
+            <div className="mt-2 text-2xl font-bold text-slate-900">{t.passes}</div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+              <span className="text-emerald-600 font-semibold">{t.approved} app.</span>
+              <span>·</span>
+              <span className="text-amber-600 font-semibold">{t.pending} pend.</span>
+            </div>
           </div>
+          {byType.some((b) => b.Approved + b.Pending + b.Rejected > 0) && (
+            <div className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap gap-1">
+              {byType
+                .map((b) => ({ name: b.name, total: b.Approved + b.Pending + b.Rejected }))
+                .filter((b) => b.total > 0)
+                .map((b) => (
+                  <span
+                    key={b.name}
+                    className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+                  >
+                    <span>{b.name}:</span>
+                    <span className="font-bold text-slate-800">{b.total}</span>
+                  </span>
+                ))}
+            </div>
+          )}
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">

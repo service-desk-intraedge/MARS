@@ -20,6 +20,7 @@ import Users from './pages/Users.jsx'
 import VisitorApply from './pages/VisitorApply.jsx'
 import Visitors from './pages/Visitors.jsx'
 import Weighbridge from './pages/Weighbridge.jsx'
+import Workflows from './pages/Workflows.jsx'
 
 function Guard({ screen, children }) {
   const { can } = useAuth()
@@ -59,7 +60,7 @@ export default function App() {
         <Route path="passes/:type/new" element={<PassForm />} />
         <Route path="passes/:type/:id/edit" element={<PassForm />} />
         <Route path="pass/:id" element={<PassDetail />} />
-        <Route path="approvals" element={<Guard screen="approvals"><Approvals /></Guard>} />
+        <Route path="approvals" element={<Approvals />} />
         <Route path="gate" element={<Guard screen="gate"><Gate /></Guard>} />
         <Route path="registers" element={<Guard screen="gate_registers"><Registers /></Guard>} />
         <Route path="visitors" element={<Guard screen="visitors"><Visitors /></Guard>} />
@@ -71,6 +72,7 @@ export default function App() {
         <Route path="audit" element={<Guard screen="audit"><Audit /></Guard>} />
         <Route path="users" element={<Guard screen="users"><Users /></Guard>} />
         <Route path="roles" element={<Guard screen="roles"><Roles /></Guard>} />
+        <Route path="workflows" element={<Guard screen="workflows"><Workflows /></Guard>} />
         <Route path="analytics" element={<Guard screen="analytics"><Analytics /></Guard>} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />

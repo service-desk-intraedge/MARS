@@ -32,6 +32,7 @@ export const TIMELINE_LABELS = {
   Deleted: 'Deleted',
   GateExited: 'Exited at gate',
   GateEntered: 'Entered at gate',
+  GatePartialReturn: 'Partial return recorded',
   GateReturned: 'Returned (inward)',
   SealMismatch: 'Seal mismatch — vehicle held',
   Weighed: 'Weighed',

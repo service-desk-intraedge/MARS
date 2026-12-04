@@ -30,6 +30,7 @@ export const SCREENS = [
   ['audit', 'Audit Log', 'Admin'],
   ['users', 'User Management', 'Admin'],
   ['roles', 'Roles & Permissions', 'Admin'],
+  ['workflows', 'Approval Workflows', 'Admin'],
   ['analytics', 'Analytics', 'Admin'],
 ]
 
@@ -38,9 +39,19 @@ export const DEFAULT_PERMISSIONS = {
   vendor: ['dashboard', 'INWARD'],
   approver: ['dashboard', 'approvals'],
   security: ['dashboard', 'gate', 'visitors', 'gate_registers'],
-  store: ['dashboard', 'NRGP', 'RGP', 'SCRAP', 'INWARD', 'STORE', 'weighbridge', 'direct', 'masters', 'reports', 'gate', 'gate_registers'],
+  store: ['dashboard', 'NRGP', 'RGP', 'SCRAP', 'masters'],
   admin: SCREENS.map((s) => s[0]),
 }
+
+export const DEMO_DEPARTMENTS = [
+  ['Production', 'Manufacturing lines and shift production operations'],
+  ['Plant Operations', 'Overall plant management and operations'],
+  ['Quality & Lab', 'QA/QC testing, food safety, and laboratory compliance'],
+  ['Engineering & Maintenance', 'Utilities, mechanical/electrical maintenance, and projects'],
+  ['Warehouse & Stores', 'Raw material, packaging, and finished goods warehousing'],
+  ['IT & Admin', 'Information technology and plant administration'],
+  ['Security', 'Gate security, visitor control, and perimeter safety'],
+]
 
 /** Reference data every installation needs. Safe to run repeatedly. */
 export async function seedReference(db) {
@@ -59,16 +70,19 @@ export async function seedReference(db) {
   for (const [code, name] of [['Nos', 'Numbers'], ['Kg', 'Kilograms'], ['Ltr', 'Litres'], ['Mtr', 'Metres'], ['Set', 'Set']])
     await db.query(`INSERT INTO uom (code, name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [code, name])
   await db.query(`INSERT INTO weighbridges (name, location) VALUES ('Weighbridge 1', 'Gate 1') ON CONFLICT DO NOTHING`)
+  for (const [name, desc] of DEMO_DEPARTMENTS)
+    await db.query(`INSERT INTO departments (name, description) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING`, [name, desc])
 }
 
 const roleId = async (db, code) => (await db.query('SELECT id FROM roles WHERE code = $1', [code])).rows[0].id
 
 export async function createUser(db, { name, email, password, role, department, phone, vendorId }) {
   const hash = password ? await bcrypt.hash(password, 10) : null
+  const isPassApprover = role === 'approver' || role === 'admin'
   const { rows } = await db.query(
-    `INSERT INTO users (name, email, password_hash, role_id, department, phone, vendor_id) VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `INSERT INTO users (name, email, password_hash, role_id, department, phone, vendor_id, is_pass_approver) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT (lower(email)) DO NOTHING RETURNING id`,
-    [name, email, hash, await roleId(db, role), department || null, phone || null, vendorId || null],
+    [name, email, hash, await roleId(db, role), department || null, phone || null, vendorId || null, isPassApprover],
   )
   return rows[0]?.id
 }
@@ -113,10 +127,41 @@ export async function seedDemo(db, password) {
     ['Amit Sharma', 'amit.sharma@gpms.local', 'requester', 'Production'],
     ['Anita Mehta', 'anita.mehta@gpms.local', 'approver', 'Plant Operations'],
     ['Venkat Rao', 'venkat.rao@gpms.local', 'security', 'Security'],
-    ['Rajesh Kumar', 'rajesh.kumar@gpms.local', 'store', 'Stores'],
+    ['Rajesh Kumar', 'rajesh.kumar@gpms.local', 'store', 'Warehouse & Stores'],
     ['Shree Engineering Works', 'dispatch@shreeeng.local', 'vendor', 'Vendor', shree],
+    // Demo employees (2-3 per department) with Microsoft email IDs for testing workflows & visitor host dropdown
+    ['Priya Nair', 'priya.nair@marsindia.onmicrosoft.com', 'requester', 'Production'],
+    ['Suresh Reddy', 'suresh.reddy@marsindia.onmicrosoft.com', 'approver', 'Production'],
+    ['Vikram Malhotra', 'vikram.malhotra@marsindia.onmicrosoft.com', 'approver', 'Plant Operations'],
+    ['Kavitha Menon', 'kavitha.menon@marsindia.onmicrosoft.com', 'requester', 'Plant Operations'],
+    ['Deepak Verma', 'deepak.verma@marsindia.onmicrosoft.com', 'approver', 'Quality & Lab'],
+    ['Sneha Kulkarni', 'sneha.kulkarni@marsindia.onmicrosoft.com', 'requester', 'Quality & Lab'],
+    ['Rohan Deshmukh', 'rohan.deshmukh@marsindia.onmicrosoft.com', 'requester', 'Quality & Lab'],
+    ['Arun Prakash', 'arun.prakash@marsindia.onmicrosoft.com', 'approver', 'Engineering & Maintenance'],
+    ['Manoj Tiwari', 'manoj.tiwari@marsindia.onmicrosoft.com', 'requester', 'Engineering & Maintenance'],
+    ['Karthik Iyer', 'karthik.iyer@marsindia.onmicrosoft.com', 'requester', 'Engineering & Maintenance'],
+    ['Lakshmi Narayanan', 'lakshmi.n@marsindia.onmicrosoft.com', 'store', 'Warehouse & Stores'],
+    ['Naveen Chandra', 'naveen.chandra@marsindia.onmicrosoft.com', 'requester', 'Warehouse & Stores'],
+    ['Anjali Gupta', 'anjali.gupta@marsindia.onmicrosoft.com', 'approver', 'IT & Admin'],
+    ['Siddharth Joshi', 'siddharth.joshi@marsindia.onmicrosoft.com', 'requester', 'IT & Admin'],
+    ['Ramesh Babu', 'ramesh.babu@marsindia.onmicrosoft.com', 'security', 'Security'],
   ]
   for (const [name, email, role, department, vendorId] of users) await createUser(db, { name, email, password, role, department, vendorId })
+
+  // Seed default department approval workflows if not already configured
+  for (const [dept] of DEMO_DEPARTMENTS) {
+    const { rows: deptApprovers } = await db.query(
+      `SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.department = $1 AND r.code IN ('approver', 'admin') AND u.is_active ORDER BY u.id`,
+      [dept],
+    )
+    const ids = deptApprovers.map((r) => r.id)
+    await db.query(
+      `INSERT INTO department_workflows (department, approver_ids, approval_mode)
+       VALUES ($1, $2::bigint[], 'ANY')
+       ON CONFLICT (department) DO NOTHING`,
+      [dept, ids],
+    )
+  }
   return users.map((u) => u[1])
 }
 

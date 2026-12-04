@@ -513,6 +513,79 @@ export default function PassDetail() {
                 </div>
               </div>
 
+              {p.type === 'RGP' && p.rgpSummary && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-2">
+                      <Package className="h-4 w-4 text-brand-600" />
+                      <span>RGP Return Quantity Verification</span>
+                    </div>
+                    <Badge tone={p.rgpSummary.isClosed ? 'Approved' : 'Pending'}>
+                      {p.rgpSummary.isClosed ? 'Closed (Returned)' : p.gateStatus === 'Exited' ? 'Open — Awaiting Return' : 'Pending Exit'}
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div className="rounded-lg bg-white border border-slate-200 p-2.5">
+                      <div className="text-slate-500">Total Outward Qty</div>
+                      <div className="text-base font-bold text-slate-900 mt-0.5">{p.rgpSummary.totalOutwardQty}</div>
+                    </div>
+                    <div className="rounded-lg bg-white border border-slate-200 p-2.5">
+                      <div className="text-slate-500">Total Returned</div>
+                      <div className="text-base font-bold text-slate-900 mt-0.5">{p.rgpSummary.totalReturnedQty}</div>
+                    </div>
+                    <div className="rounded-lg bg-white border border-slate-200 p-2.5">
+                      <div className="text-slate-500">Balance Pending</div>
+                      <div className={`text-base font-bold mt-0.5 ${p.rgpSummary.balanceQty > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                        {p.rgpSummary.balanceQty}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-white border border-slate-200 p-2.5">
+                      <div className="text-slate-500">Excess Qty</div>
+                      <div className="text-base font-bold text-sky-700 mt-0.5">{p.rgpSummary.excessQty}</div>
+                    </div>
+                  </div>
+                  {p.rgpReturns && p.rgpReturns.length > 0 && (
+                    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                          <tr>
+                            <th className="px-3 py-2">Trip</th>
+                            <th className="px-3 py-2 text-right">Received</th>
+                            <th className="px-3 py-2 text-right">Cumulative</th>
+                            <th className="px-3 py-2 text-right">Balance</th>
+                            <th className="px-3 py-2">Vehicle / Driver</th>
+                            <th className="px-3 py-2">Variance</th>
+                            <th className="px-3 py-2">Verified By</th>
+                            <th className="px-3 py-2">Date</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {p.rgpReturns.map((r) => (
+                            <tr key={r.id}>
+                              <td className="px-3 py-2 font-semibold text-slate-800">Trip #{r.tripNo}</td>
+                              <td className="px-3 py-2 text-right font-mono">{r.returnedQty}</td>
+                              <td className="px-3 py-2 text-right font-mono">{r.cumulativeQty}</td>
+                              <td className="px-3 py-2 text-right font-mono">{r.balanceQty}</td>
+                              <td className="px-3 py-2 text-slate-700">
+                                <div className="font-mono text-[11px] font-semibold">{r.vehicleNo || '—'}</div>
+                                <div className="text-[11px] text-slate-500">{r.driverName || '—'}</div>
+                              </td>
+                              <td className="px-3 py-2">
+                                <Badge tone={r.varianceStatus === 'LESS' ? 'Pending' : r.varianceStatus === 'MORE' ? 'info' : 'Approved'}>
+                                  {r.varianceStatus}
+                                </Badge>
+                              </td>
+                              <td className="px-3 py-2 text-slate-600">{r.recordedBy || 'Security'}</td>
+                              <td className="px-3 py-2 text-slate-500">{fmtDateTime(r.createdAt)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Attachments (No-Print) */}
               {p.attachments && p.attachments.length > 0 && (
                 <div className="no-print rounded-xl border border-slate-200 bg-slate-50/50 p-4">
@@ -582,7 +655,7 @@ export default function PassDetail() {
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-4 text-center sm:text-left">
                   Authorization & Gate Sign-Offs
                 </div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className={`grid grid-cols-2 gap-3 ${p.type === 'INWARD' ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}>
                   {/* Box 1: Prepared By */}
                   <div className="rounded-lg border border-slate-200 bg-slate-50/40 p-3 flex flex-col justify-between min-h-[90px]">
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -594,25 +667,27 @@ export default function PassDetail() {
                     </div>
                   </div>
 
-                  {/* Box 2: Authorized Approver */}
-                  <div className="rounded-lg border border-slate-200 bg-slate-50/40 p-3 flex flex-col justify-between min-h-[90px]">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      2. Authorized By
-                    </div>
-                    <div className="mt-2.5 border-t border-dashed border-slate-300 pt-1.5">
-                      <div className="font-semibold text-slate-900 text-xs truncate">
-                        {p.status === 'Approved' ? p.approvedBy : p.status === 'Rejected' ? 'Rejected' : 'Awaiting Approval'}
+                  {/* Box 2: Authorized Approver (hidden for Inward Gate Pass) */}
+                  {p.type !== 'INWARD' && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50/40 p-3 flex flex-col justify-between min-h-[90px]">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        2. Authorized By
                       </div>
-                      <div className="text-[10px] text-slate-400">
-                        {p.decidedAt ? fmtDate(p.decidedAt) : 'Pending'}
+                      <div className="mt-2.5 border-t border-dashed border-slate-300 pt-1.5">
+                        <div className="font-semibold text-slate-900 text-xs truncate">
+                          {p.status === 'Approved' ? p.approvedBy : p.status === 'Rejected' ? 'Rejected' : 'Awaiting Approval'}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {p.decidedAt ? fmtDate(p.decidedAt) : 'Pending'}
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )}
 
-                  {/* Box 3: Security Gate Out */}
+                  {/* Box 3: Security Gate */}
                   <div className="rounded-lg border border-slate-200 bg-slate-50/40 p-3 flex flex-col justify-between min-h-[90px]">
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      3. Security Gate
+                      {p.type === 'INWARD' ? '2. Security Gate' : '3. Security Gate'}
                     </div>
                     <div className="mt-2.5 border-t border-dashed border-slate-300 pt-1.5">
                       <div className="font-semibold text-slate-900 text-xs truncate">
@@ -627,7 +702,7 @@ export default function PassDetail() {
                   {/* Box 4: Receiver / Carrier Signature */}
                   <div className="rounded-lg border border-slate-200 bg-slate-50/40 p-3 flex flex-col justify-between min-h-[90px]">
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      4. Receiver / Carrier
+                      {p.type === 'INWARD' ? '3. Receiver / Carrier' : '4. Receiver / Carrier'}
                     </div>
                     <div className="mt-2.5 border-t border-dashed border-slate-300 pt-1.5">
                       <div className="font-semibold text-slate-900 text-xs truncate">{p.driverName || 'Driver / Carrier'}</div>

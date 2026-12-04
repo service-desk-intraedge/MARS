@@ -53,6 +53,7 @@ export function Audit() {
   const [tab, setTab] = useState('history')
   const [filters, setFilters] = useState({
     module: '',
+    passType: '',
     companyCode: '',
     department: '',
     user: '',
@@ -69,6 +70,7 @@ export function Audit() {
   const query = qs({
     type: tab === 'logins' ? 'logins' : '',
     module: filters.module || undefined,
+    passType: filters.passType || undefined,
     companyCode: filters.companyCode || undefined,
     department: filters.department || undefined,
     user: filters.user || undefined,
@@ -86,6 +88,7 @@ export function Audit() {
     const exportQs = qs({
       format: 'xlsx',
       module: filters.module || undefined,
+      passType: filters.passType || undefined,
       companyCode: filters.companyCode || undefined,
       department: filters.department || undefined,
       user: filters.user || undefined,
@@ -181,6 +184,20 @@ export function Audit() {
                 <option value="">All Businesses</option>
                 {meta.modules?.map((m) => (
                   <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block mb-1 text-xs font-semibold text-slate-600">Type</label>
+              <select
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-xs focus:border-blue-500 focus:outline-none"
+                value={filters.passType}
+                onChange={(e) => { setFilters({ ...filters, passType: e.target.value }); setPage(1); }}
+              >
+                <option value="">All Types</option>
+                {(meta.types || ['NRGP', 'RGP', 'SCRAP', 'INWARD', 'STORE', 'VISITOR', 'WEIGHBRIDGE', 'ADMIN']).map((t) => (
+                  <option key={t} value={t}>{t}</option>
                 ))}
               </select>
             </div>
@@ -480,6 +497,7 @@ export function Audit() {
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   <th className="px-5 py-3.5">Ticket</th>
+                  <th className="px-5 py-3.5">Type</th>
                   <th className="px-5 py-3.5">Title</th>
                   <th className="px-5 py-3.5">Business / Company Code / Plant</th>
                   <th className="px-5 py-3.5">Transition</th>
@@ -490,15 +508,20 @@ export function Audit() {
               <tbody className="divide-y divide-slate-100 bg-white">
                 {paginatedItems.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-400">
+                    <td colSpan={7} className="px-5 py-12 text-center text-sm text-slate-400">
                       No status changes found matching the selected criteria.
                     </td>
                   </tr>
                 ) : (
                   paginatedItems.map((r, i) => (
-                    <tr key={r.id || i} className="hover:bg-slate-50/60 transition-colors">
+                    <tr key={r.id || i} className={`transition-colors ${i % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'} hover:bg-brand-50/40`}>
                       <td className="px-5 py-3.5 font-bold text-slate-800 whitespace-nowrap">
                         {r.ticket}
+                      </td>
+                      <td className="px-5 py-3.5 whitespace-nowrap">
+                        <span className="inline-flex items-center rounded-md bg-brand-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-700 border border-brand-200">
+                          {r.passType || r.module || '—'}
+                        </span>
                       </td>
                       <td className="px-5 py-3.5 max-w-[240px]">
                         <div className="font-medium text-slate-800 truncate" title={r.title || r.ticket}>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  ArrowDownToLine, ArrowLeftRight, BarChart3, Bell, CheckSquare, ClipboardList, Database, DoorOpen, FileBarChart, FileOutput, FileX, History,
+  ArrowDownToLine, ArrowLeftRight, BarChart3, Bell, CheckSquare, ClipboardList, Database, DoorOpen, FileBarChart, FileOutput, FileX, GitBranch, History,
   LayoutDashboard, LogOut, Menu, Scale, Search, ShieldCheck, UserCircle, Users, Zap, Undo2, UserSquare2, Package, Truck, Briefcase, Wrench, Lock
 } from 'lucide-react'
 import { api, qs, useApi } from '../api.js'
@@ -53,6 +53,7 @@ const NAV = [
     items: [
       { id: 'users', to: '/users', label: 'User Management', icon: Users },
       { id: 'roles', to: '/roles', label: 'Roles & Permissions', icon: ShieldCheck },
+      { id: 'workflows', to: '/workflows', label: 'Approval Workflows', icon: GitBranch },
       { id: 'analytics', to: '/analytics', label: 'Analytics', icon: BarChart3 },
       { id: 'audit', to: '/audit', label: 'Audit Log', icon: History },
     ],
@@ -165,7 +166,11 @@ export default function Layout() {
       </div>
       <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4 no-scrollbar">
         {NAV.map((sec) => {
-          const items = sec.items.filter((i) => can(i.id))
+          const items = sec.items.filter((i) => {
+            if (!can(i.id)) return false
+            if (user.role === 'store' && sec.group === 'Master Data' && i.to !== '/masters/materials') return false
+            return true
+          })
           if (!items.length) return null
           return (
             <div key={sec.group}>

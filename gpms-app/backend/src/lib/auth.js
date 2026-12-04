@@ -33,12 +33,16 @@ export async function authenticate(req, _res, next) {
     return next(unauthorized('Session expired, please sign in again'))
   }
   const user = await one(
-    `SELECT u.id, u.name, u.email, u.department, u.phone, u.vendor_id, u.is_active, r.id AS role_id, r.code AS role, r.name AS role_name
+    `SELECT u.id, u.name, u.email, u.department, u.phone, u.vendor_id, u.is_active, u.is_pass_approver, r.id AS role_id, r.code AS role, r.name AS role_name
        FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = $1`,
     [payload.sub],
   )
   if (!user || !user.is_active) return next(unauthorized('Account is inactive'))
+  user.isPassApprover = user.role === 'admin' || Boolean(user.is_pass_approver)
   user.permissions = await permissionsForRole(user.role_id)
+  if (user.isPassApprover && user.role !== 'vendor') {
+    user.permissions.add('approvals')
+  }
   if (user.role === 'admin') {
     user.permissions.has = () => true
   }
@@ -54,4 +58,4 @@ export const requirePermission =
 
 /** Roles that may see every gate pass plant-wide; everyone else only sees their own. */
 export const PLANT_WIDE_ROLES = new Set(['approver', 'security', 'store', 'admin'])
-export const seesAll = (user) => PLANT_WIDE_ROLES.has(user.role)
+export const seesAll = (user) => PLANT_WIDE_ROLES.has(user.role) || (Boolean(user.isPassApprover) && user.role !== 'vendor')
