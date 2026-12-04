@@ -480,4 +480,32 @@ describe('masters, reports, dashboards', () => {
     assert.ok(analytics.body.totals.passes > 0)
     assert.equal((await security.get(`/api/v1/dashboard/analytics?from=${today}&to=${today}`)).status, 403)
   })
+
+  test('nodemailer sends rich gate pass details on create/approval/gate-movement and always copies Super Admin', async () => {
+    const { setEmailTransportForTest } = await import('../src/lib/events.js')
+    const sent = []
+    setEmailTransportForTest((mail) => sent.push(mail))
+    try {
+      const created = await requester.post('/api/v1/gate-passes', nrgp({ sealNo: null }))
+      assert.equal(created.status, 201)
+      const passNo = created.body.passNo
+      // Approver + Super Admin both get emailed with full pass details
+      assert.ok(sent.some((m) => m.to === 'admin@gpms.local' && m.subject.includes(passNo) && m.html.includes(passNo) && m.text.includes('Motor sent for rewinding')))
+      assert.ok(sent.some((m) => m.to === 'suresh.reddy@marsindia.onmicrosoft.com' && m.subject.includes(passNo)))
+
+      sent.length = 0
+      const decided = await prodApprover.post(`/api/v1/gate-passes/${created.body.id}/decision`, { decision: 'Approved', remarks: 'Checked OK' })
+      assert.equal(decided.status, 200)
+      // Requester + Super Admin both receive approval email with pass details
+      assert.ok(sent.some((m) => m.to === 'amit.sharma@gpms.local' && m.subject.includes(passNo) && m.html.includes('Checked OK')))
+      assert.ok(sent.some((m) => m.to === 'admin@gpms.local' && m.subject.includes(passNo) && m.html.includes('Approved')))
+
+      sent.length = 0
+      const exited = await security.post(`/api/v1/gate-passes/${created.body.id}/gate`, { action: 'exit' })
+      assert.equal(exited.status, 200)
+      assert.ok(sent.some((m) => m.to === 'admin@gpms.local' && m.subject.includes(passNo) && m.html.includes('Exited')))
+    } finally {
+      setEmailTransportForTest(null)
+    }
+  })
 })

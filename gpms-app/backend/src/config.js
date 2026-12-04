@@ -20,9 +20,10 @@ export const config = {
   appUrl: process.env.APP_URL || 'http://localhost:5173',
   uploadDir: process.env.UPLOAD_DIR || 'uploads',
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 5),
-  smtp: process.env.SMTP_HOST
+  smtp: process.env.SMTP_HOST || process.env.SMTP_SERVICE
     ? {
-        host: process.env.SMTP_HOST,
+        service: process.env.SMTP_SERVICE || undefined,
+        host: process.env.SMTP_HOST || undefined,
         port: Number(process.env.SMTP_PORT || 587),
         secure: process.env.SMTP_SECURE === 'true',
         auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,

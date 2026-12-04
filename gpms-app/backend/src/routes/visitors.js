@@ -4,7 +4,7 @@ import rateLimit from 'express-rate-limit'
 import { config } from '../config.js'
 import { nextDocumentNo, one, query, tx } from '../db.js'
 import { authenticate } from '../lib/auth.js'
-import { addTimeline, notify, securityIds, sendEmails } from '../lib/events.js'
+import { addTimeline, notifyVisitor, securityIds, sendEmails } from '../lib/events.js'
 import { conflict, forbidden, notFound, parse } from '../lib/http.js'
 import { idParam, optText, z } from '../lib/validators.js'
 
@@ -154,14 +154,15 @@ publicRouter.post('/visitors', limiter, async (req, res) => {
     await addTimeline(db, { entityType: 'visitor', entityId: id, event: 'Submitted', actor: { id: null, name: d.name } })
     const flagged = h.skinDisease || h.eyeDisease || h.respiratoryDisease || h.allergies || h.typhoidHistory
     const secIds = await securityIds(db)
-    mails = await notify(
-      db,
-      [host?.id, ...secIds],
-      flagged
+    mails = await notifyVisitor(db, {
+      visitorId: id,
+      userIds: [host?.id, ...secIds],
+      message: flagged
         ? `Visitor ${d.name} (${d.comingFrom}) declared a health condition — review needed (Host: ${resolvedHostName})`
         : `Visitor ${d.name} (${d.comingFrom}) requested entry to meet ${resolvedHostName}`,
-      '/approvals?tab=visitors',
-    )
+      link: '/approvals?tab=visitors',
+      extraEmails: d.visitorEmail ? [d.visitorEmail] : [],
+    })
     return no
   })
   sendEmails(mails)
@@ -286,19 +287,16 @@ router.post('/:id/decision', async (req, res) => {
     await db.query('UPDATE visitor_gate_passes SET status = $1, decided_by = $2, decided_at = now(), decision_remarks = $3 WHERE id = $4', [decision, req.user.id, remarks, id])
     await addTimeline(db, { entityType: 'visitor', entityId: id, event: decision, actor: req.user, remarks })
 
-    // Notify host & security of the decision outcome (approval by either Host or Security is sufficient)
+    // Notify host, security & Super Admin of the decision outcome (plus visitor email)
     const secIds = await securityIds(db)
     const notifyUsers = [v.host_user_id, ...secIds].filter((uid) => uid && Number(uid) !== Number(req.user.id))
-    if (notifyUsers.length) {
-      mails.push(...(await notify(db, notifyUsers, `Visitor pass ${v.pass_no} (${v.visitor_name}) was ${decision.toLowerCase()} by ${req.user.name}`, '/visitors')))
-    }
-    if (v.visitor_email) {
-      mails.push({
-        to: v.visitor_email,
-        subject: `GPMS Visitor Pass ${v.pass_no}: ${decision}`,
-        text: `Dear ${v.visitor_name},\n\nYour visitor gate pass request (${v.pass_no}) to meet ${v.host_name} has been ${decision.toLowerCase()} by ${req.user.name}.${remarks ? `\nRemarks: ${remarks}` : ''}\n\nThank you.`,
-      })
-    }
+    mails = await notifyVisitor(db, {
+      visitorId: id,
+      userIds: notifyUsers,
+      message: `Visitor pass ${v.pass_no} (${v.visitor_name}) was ${decision.toLowerCase()} by ${req.user.name}`,
+      link: '/visitors',
+      extraEmails: v.visitor_email ? [v.visitor_email] : [],
+    })
   })
   sendEmails(mails)
   res.json(toVisitor(await one(`${SELECT} WHERE v.id = $1`, [id])))
@@ -309,8 +307,8 @@ router.post('/:id/:move', async (req, res) => {
   const id = idParam(req.params.id)
   const move = req.params.move
   if (!['check-in', 'check-out'].includes(move)) throw notFound()
-  await tx(async (db) => {
-    const v = (await db.query('SELECT status, in_time, out_time FROM visitor_gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
+  const mails = await tx(async (db) => {
+    const v = (await db.query('SELECT pass_no, visitor_name, visitor_email, host_user_id, status, in_time, out_time FROM visitor_gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
     if (!v) throw notFound('Visitor pass not found')
     if (v.status !== 'Approved') throw conflict('Visitor is not approved for entry')
     if (move === 'check-in') {
@@ -321,6 +319,15 @@ router.post('/:id/:move', async (req, res) => {
       await db.query('UPDATE visitor_gate_passes SET out_time = now() WHERE id = $1', [id])
     }
     await addTimeline(db, { entityType: 'visitor', entityId: id, event: move === 'check-in' ? 'CheckedIn' : 'CheckedOut', actor: req.user })
+    const secIds = await securityIds(db)
+    return notifyVisitor(db, {
+      visitorId: id,
+      userIds: [v.host_user_id, ...secIds].filter(Boolean),
+      message: `Visitor ${v.visitor_name} (${v.pass_no}) ${move === 'check-in' ? 'checked in' : 'checked out'} by ${req.user.name}`,
+      link: '/visitors',
+      extraEmails: v.visitor_email ? [v.visitor_email] : [],
+    })
   })
+  sendEmails(mails)
   res.json(toVisitor(await one(`${SELECT} WHERE v.id = $1`, [id])))
 })

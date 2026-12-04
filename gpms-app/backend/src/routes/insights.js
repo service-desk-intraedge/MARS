@@ -29,7 +29,11 @@ dashboardRouter.get('/', async (req, res) => {
       byType[r.type].total += r.n
       byType[r.type][r.status] = (byType[r.type][r.status] || 0) + r.n
     }
-    return res.json({ kind: 'personal', counts, byType })
+    const pendingVisitorsRow = await one(
+      `SELECT count(*)::int AS n FROM visitor_gate_passes WHERE status = 'Pending' AND host_user_id = $1`,
+      [u.id],
+    )
+    return res.json({ kind: 'personal', counts, byType, pendingVisitors: pendingVisitorsRow?.n || 0 })
   }
   const isAllAdmin = u.role === 'admin'
   const canSeeAllVisitors = isAllAdmin || u.permissions.has('visitors')

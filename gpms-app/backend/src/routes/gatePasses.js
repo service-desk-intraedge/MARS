@@ -6,7 +6,7 @@ import multer from 'multer'
 import { config } from '../config.js'
 import { nextDocumentNo, one, query, tx } from '../db.js'
 import { seesAll } from '../lib/auth.js'
-import { addTimeline, approverIds, audit, notify, securityIds, sendEmails } from '../lib/events.js'
+import { addTimeline, approverIds, audit, notifyGatePass, securityIds, sendEmails } from '../lib/events.js'
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js'
 import { PASS_TYPES, decisionSchema, gatePassSchema, idParam, listQuerySchema, normaliseVehicle, reasonSchema, z } from '../lib/validators.js'
 
@@ -279,12 +279,32 @@ router.post('/', async (req, res) => {
       const reason = d.directReason || (isAdminStore ? 'Super Admin direct store movement' : 'Direct entry')
       await addTimeline(db, { entityType: 'gate_pass', entityId: newId, event: 'DirectEntry', actor: user, remarks: reason })
       await audit(db, { actor: user, action: 'DIRECT_CREATE', entityType: d.type === 'STORE' ? 'store_movement' : 'gate_pass', entityRef: passNo, reason, ip: req.ip })
+      mails = await notifyGatePass(db, {
+        passId: newId,
+        userIds: [],
+        eventTitle: `${passNo} — Direct Entry Created`,
+        message: `${passNo} (${d.type}) direct entry was created by ${user.name}`,
+        extraNotes: reason,
+        link: `/pass/${newId}`,
+      })
     } else if (isInwardDirect) {
       await addTimeline(db, { entityType: 'gate_pass', entityId: newId, event: 'Submitted', actor: user, remarks: 'Routed directly to Security for verification' })
-      mails = await notify(db, await securityIds(db), `${passNo} (Inward) from ${user.name} is ready at the gate for security verification`, `/gate`)
+      mails = await notifyGatePass(db, {
+        passId: newId,
+        userIds: await securityIds(db),
+        eventTitle: `${passNo} — Inward Gate Pass Ready at Gate`,
+        message: `${passNo} (Inward) from ${user.name} is ready at the gate for security verification`,
+        link: `/gate`,
+      })
     } else {
       await addTimeline(db, { entityType: 'gate_pass', entityId: newId, event: 'Submitted', actor: user })
-      mails = await notify(db, await approverIds(db), `${passNo} from ${user.name} is awaiting your approval`, `/pass/${newId}`)
+      mails = await notifyGatePass(db, {
+        passId: newId,
+        userIds: await approverIds(db),
+        eventTitle: `${passNo} — Approval Required`,
+        message: `${passNo} from ${user.name} is awaiting your approval`,
+        link: `/pass/${newId}`,
+      })
     }
     return newId
   })
@@ -315,7 +335,13 @@ router.put('/:id', async (req, res) => {
     )
     await writeTypeDetails(db, id, d)
     await addTimeline(db, { entityType: 'gate_pass', entityId: id, event: 'Resubmitted', actor: user })
-    mails = await notify(db, await approverIds(db), `${cur.pass_no} was amended and resubmitted by ${user.name}`, `/pass/${id}`)
+    mails = await notifyGatePass(db, {
+      passId: id,
+      userIds: await approverIds(db),
+      eventTitle: `${cur.pass_no} — Amended & Resubmitted`,
+      message: `${cur.pass_no} was amended and resubmitted by ${user.name}`,
+      link: `/pass/${id}`,
+    })
   })
   sendEmails(mails)
   res.json(await loadFullPass(id, user))
@@ -344,7 +370,14 @@ router.post('/:id/revise-date', async (req, res) => {
       [revisedDate, id]
     )
     await addTimeline(db, { entityType: 'gate_pass', entityId: id, event: 'Renewed', actor: user, remarks: `Revised return date to ${revisedDate}. ${remarks || ''}`.trim() })
-    mails = await notify(db, await approverIds(db), `${cur.pass_no} was renewed (date revised) by ${user.name}`, `/pass/${id}`)
+    mails = await notifyGatePass(db, {
+      passId: id,
+      userIds: await approverIds(db),
+      eventTitle: `${cur.pass_no} — Return Date Revised`,
+      message: `${cur.pass_no} was renewed (revised return date: ${revisedDate}) by ${user.name}`,
+      extraNotes: remarks || undefined,
+      link: `/pass/${id}`,
+    })
   })
   sendEmails(mails)
   res.json(await loadFullPass(id, user))
@@ -368,7 +401,14 @@ async function decideOne(db, id, { decision, remarks }, user) {
     [decision, gate, user.id, remarks, id],
   )
   await addTimeline(db, { entityType: 'gate_pass', entityId: id, event: decision, actor: user, remarks })
-  return notify(db, [cur.requester_id], `${cur.pass_no} was ${decision.toLowerCase()} by ${user.name}${remarks ? `: ${remarks}` : ''}`, `/pass/${id}`)
+  return notifyGatePass(db, {
+    passId: id,
+    userIds: [cur.requester_id],
+    eventTitle: `${cur.pass_no} — ${decision}`,
+    message: `${cur.pass_no} was ${decision.toLowerCase()} by ${user.name}${remarks ? `: ${remarks}` : ''}`,
+    extraNotes: remarks || undefined,
+    link: `/pass/${id}`,
+  })
 }
 
 router.post('/:id/decision', async (req, res) => {
@@ -396,14 +436,23 @@ router.delete('/:id', async (req, res) => {
   if (!req.user.permissions.has('direct')) throw forbidden()
   const id = idParam(req.params.id)
   const { reason } = parse(reasonSchema, req.body || {})
-  await tx(async (db) => {
-    const cur = (await db.query('SELECT pass_no, deleted_at FROM gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
+  const mails = await tx(async (db) => {
+    const cur = (await db.query('SELECT pass_no, requester_id, gate_pass_type, deleted_at FROM gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
     if (!cur) throw notFound('Gate pass not found')
     if (cur.deleted_at) throw conflict('Gate pass is already deleted')
     await db.query('UPDATE gate_passes SET deleted_at = now(), deleted_by = $1, delete_reason = $2, updated_at = now() WHERE id = $3', [req.user.id, reason, id])
     await addTimeline(db, { entityType: 'gate_pass', entityId: id, event: 'Deleted', actor: req.user, remarks: reason })
     await audit(db, { actor: req.user, action: 'DELETE', entityType: cur.gate_pass_type === 'STORE' ? 'store_movement' : 'gate_pass', entityRef: cur.pass_no, reason, ip: req.ip })
+    return notifyGatePass(db, {
+      passId: id,
+      userIds: [cur.requester_id],
+      eventTitle: `${cur.pass_no} — Deleted`,
+      message: `${cur.pass_no} was deleted by ${req.user.name} (Reason: ${reason})`,
+      extraNotes: reason,
+      link: `/pass/${id}`,
+    })
   })
+  sendEmails(mails)
   res.json({ ok: true })
 })
 
@@ -425,8 +474,9 @@ router.post('/:id/gate', async (req, res) => {
   const id = idParam(req.params.id)
   const { action, sealNo, remarks, photo, returnedQty, vehicleNo, driverName } = parse(gateSchema, req.body)
   let returnVerification = null
+  let gateResultMails = []
   try {
-    await tx(async (db) => {
+    gateResultMails = await tx(async (db) => {
       const p = (await db.query('SELECT * FROM gate_passes WHERE id = $1 FOR UPDATE', [id])).rows[0]
       if (!p) throw notFound('Gate pass not found')
       if (p.deleted_at) throw conflict('Gate pass has been deleted - do not allow movement')
@@ -504,6 +554,21 @@ router.post('/:id/gate', async (req, res) => {
       }
       await db.query('UPDATE gate_passes SET gate_status = $1, gate_photo = coalesce($2, gate_photo), updated_at = now() WHERE id = $3', [next, photo || null, id])
       await addTimeline(db, { entityType: 'gate_pass', entityId: id, event: timelineEvent, actor: req.user, remarks: timelineRemarks })
+      const gateMsg =
+        action === 'exit'
+          ? `${p.pass_no} exited at the gate (verified by ${req.user.name})`
+          : action === 'enter'
+          ? `${p.pass_no} entered at the gate (verified by ${req.user.name})`
+          : returnVerification?.message || `${p.pass_no} return recorded by ${req.user.name}`
+      const gateMails = await notifyGatePass(db, {
+        passId: id,
+        userIds: [p.requester_id],
+        eventTitle: `${p.pass_no} — Gate Movement (${next})`,
+        message: gateMsg,
+        extraNotes: remarks || undefined,
+        link: `/pass/${id}`,
+      })
+      return gateMails
     })
   } catch (err) {
     if (!(err instanceof SealMismatch)) throw err
@@ -511,11 +576,18 @@ router.post('/:id/gate', async (req, res) => {
     const mails = await tx(async (db) => {
       const p = (await db.query('SELECT pass_no, department, approved_by FROM gate_passes WHERE id = $1', [id])).rows[0]
       await addTimeline(db, { entityType: 'gate_pass', entityId: id, event: 'SealMismatch', actor: req.user, remarks: `Seal presented: ${sealNo}` })
-      return notify(db, [p.approved_by, ...(await approverIds(db))], `Seal mismatch at gate for ${p.pass_no} - vehicle held`, `/pass/${id}`)
+      return notifyGatePass(db, {
+        passId: id,
+        userIds: [p.approved_by, ...(await approverIds(db))],
+        eventTitle: `${p.pass_no} — Seal Mismatch Alert`,
+        message: `Seal mismatch at gate for ${p.pass_no} - vehicle held (Seal presented: ${sealNo})`,
+        link: `/pass/${id}`,
+      })
     })
     sendEmails(mails)
     throw conflict('Seal number does not match - hold the vehicle; approval is required before movement')
   }
+  sendEmails(gateResultMails)
   const full = await loadFullPass(id, req.user)
   res.json(returnVerification ? { ...full, returnVerification } : full)
 })

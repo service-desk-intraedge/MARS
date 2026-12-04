@@ -167,6 +167,7 @@ export default function Layout() {
       <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4 no-scrollbar">
         {NAV.map((sec) => {
           const items = sec.items.filter((i) => {
+            if (i.id === 'approvals' && user?.role !== 'vendor') return true
             if (!can(i.id)) return false
             if (user.role === 'store' && sec.group === 'Master Data' && i.to !== '/masters/materials') return false
             return true

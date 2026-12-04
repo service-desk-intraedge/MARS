@@ -94,9 +94,9 @@ export default function Dashboard() {
 
   // Dynamic role-specific primary actions
   const primaryQuickActions = [
-    can('approvals') && {
+    (can('approvals') || user?.role !== 'vendor') && {
       title: 'Pending Approvals',
-      desc: 'Review passes & weighments',
+      desc: 'Review passes & visitor requests',
       count: dash.data.stats?.pendingApprovals,
       icon: CheckSquare,
       to: '/approvals',
@@ -279,6 +279,29 @@ export default function Dashboard() {
                   </div>
                 </button>
               ))}
+              {user?.role !== 'vendor' && (
+                <button
+                  onClick={() => navigate('/approvals')}
+                  className="flex flex-col items-start gap-1.5 rounded-xl border border-amber-200/80 bg-amber-50/30 p-3.5 text-left transition hover:border-amber-400 hover:bg-amber-50 group sm:col-span-2"
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <div className="p-2 rounded-lg text-amber-700 bg-amber-100/80">
+                      <CheckSquare size={18} />
+                    </div>
+                    {(dash.data.pendingVisitors || 0) > 0 && (
+                      <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                        {dash.data.pendingVisitors} pending
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-amber-800">
+                      Pending Approvals
+                    </div>
+                    <div className="text-[11px] text-slate-500">Review visitor requests &amp; approvals assigned to you</div>
+                  </div>
+                </button>
+              )}
             </div>
           </Card>
 

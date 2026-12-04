@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs'
 import { config } from '../config.js'
 import { one, query, tx } from '../db.js'
 import { clearPermissionCache, requirePermission } from '../lib/auth.js'
-import { audit, sendEmails } from '../lib/events.js'
+import { audit, notifyAdmins, sendEmails } from '../lib/events.js'
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js'
 import { idParam, optText, z } from '../lib/validators.js'
 import { createResetLink } from './auth.js'
@@ -592,7 +592,7 @@ workflowsRouter.put('/approvers', async (req, res) => {
     req.body,
   )
   const uniqueIds = [...new Set(approverIds)]
-  await tx(async (db) => {
+  const mails = await tx(async (db) => {
     await db.query(
       `UPDATE users SET is_pass_approver = false
         WHERE role_id IN (SELECT id FROM roles WHERE code NOT IN ('vendor', 'admin'))`,
@@ -617,6 +617,13 @@ workflowsRouter.put('/approvers', async (req, res) => {
       details: { approverIds: uniqueIds },
       ip: req.ip,
     })
+    return notifyAdmins(db, {
+      subject: 'Approval Workflow Updated',
+      message: `${req.user.name} updated gate pass approver permissions.`,
+      details: { 'Updated By': req.user.name, 'Enabled Approver IDs': uniqueIds.join(', ') || 'None (Super Admin default only)' },
+      link: '/workflows',
+    })
   })
+  sendEmails(mails)
   res.json({ approverIds: uniqueIds })
 })
