@@ -61,7 +61,7 @@ const NAV = [
 ]
 
 export default function Layout() {
-  const { user, can, logout, toast, activeGate, setActiveGate } = useAuth()
+  const { user, can, logout, toast, activeGate, setActiveGate, refreshUser } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
@@ -101,10 +101,14 @@ export default function Layout() {
     setSearchQuery('')
   }, [location.pathname, setSearchQuery])
 
-  // Refresh notifications on navigation and every minute.
+  // Refresh notifications and user permissions on navigation and every minute.
   useEffect(() => {
     notes.reload()
-    const t = setInterval(notes.reload, 60_000)
+    refreshUser().catch(() => {})
+    const t = setInterval(() => {
+      notes.reload()
+      refreshUser().catch(() => {})
+    }, 60_000)
     return () => clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname])
@@ -169,7 +173,6 @@ export default function Layout() {
           const items = sec.items.filter((i) => {
             if (i.id === 'approvals' && user?.role !== 'vendor') return true
             if (!can(i.id)) return false
-            if (user.role === 'store' && sec.group === 'Master Data' && i.to !== '/masters/materials') return false
             return true
           })
           if (!items.length) return null

@@ -300,6 +300,29 @@ describe('role scoping and elevated access', () => {
     assert.equal(entered.body.gateStatus, 'Entered')
   })
 
+  test('super admin can assign custom module access to any employee and changes reflect in their profile', async () => {
+    const wf = await admin.get('/api/v1/workflows')
+    assert.equal(wf.status, 200)
+    assert.ok(Array.isArray(wf.body.screens) && wf.body.screens.length >= 10)
+    assert.ok(Array.isArray(wf.body.employees) && wf.body.employees.length >= 5)
+
+    // Grant `reports` and `NRGP` to `requester` via workflows/modules
+    const upd = await admin.put('/api/v1/workflows/modules', {
+      updates: [{ userId: requester.user.id, modules: ['NRGP', 'reports'] }],
+    })
+    assert.equal(upd.status, 200)
+
+    const me = await requester.get('/api/v1/auth/me')
+    assert.deepEqual(me.body.permissions, ['NRGP', 'reports'])
+    const today = new Date().toISOString().slice(0, 10)
+    assert.equal((await requester.get(`/api/v1/reports/gate-passes?from=${today}&to=${today}`)).status, 200)
+
+    // Reset requester back to role defaults
+    await admin.post(`/api/v1/workflows/users/${requester.user.id}/reset`, {})
+    const meReset = await requester.get('/api/v1/auth/me')
+    assert.ok(!meReset.body.permissions.includes('reports'))
+  })
+
   test('super admin can view users by role and toggle gate pass approvers', async () => {
     const wfList = await admin.get('/api/v1/workflows')
     assert.equal(wfList.status, 200)

@@ -552,26 +552,59 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
 workflowsRouter.use(requirePermission('workflows'))
 
 workflowsRouter.get('/', async (_req, res) => {
-  const [rolesRes, usersRes] = await Promise.all([
+  const [rolesRes, screensRes, rolePermsRes, userPermsRes, usersRes] = await Promise.all([
     query(`SELECT id, code, name, description FROM roles ORDER BY id`),
+    query(`SELECT code, name, group_name FROM screens ORDER BY group_name, name`),
+    query(`SELECT role_id, screen_code FROM role_permissions`),
+    query(`SELECT user_id, screen_code FROM user_permissions`),
     query(
-      `SELECT u.id, u.name, u.email, u.department, u.is_pass_approver, r.code AS role, r.name AS role_name
+      `SELECT u.id, u.name, u.email, u.department, u.phone, u.is_pass_approver, u.use_custom_permissions, r.id AS role_id, r.code AS role, r.name AS role_name
          FROM users u
          JOIN roles r ON r.id = u.role_id
         WHERE u.is_active = true
-        ORDER BY r.id, u.name`,
+        ORDER BY u.name`,
     ),
   ])
 
-  const users = usersRes.rows.map((u) => ({
-    id: Number(u.id),
-    name: u.name,
-    email: u.email,
-    department: u.department,
-    role: u.role,
-    roleName: u.role_name,
-    isPassApprover: u.role === 'admin' || Boolean(u.is_pass_approver),
-  }))
+  const allScreenCodes = screensRes.rows.map((s) => s.code)
+  const rolePermsMap = new Map()
+  for (const rp of rolePermsRes.rows) {
+    if (!rolePermsMap.has(rp.role_id)) rolePermsMap.set(rp.role_id, [])
+    rolePermsMap.get(rp.role_id).push(rp.screen_code)
+  }
+  const userPermsMap = new Map()
+  for (const up of userPermsRes.rows) {
+    if (!userPermsMap.has(up.user_id)) userPermsMap.set(up.user_id, [])
+    userPermsMap.get(up.user_id).push(up.screen_code)
+  }
+
+  const users = usersRes.rows.map((u) => {
+    const isPassApprover = u.role === 'admin' || Boolean(u.is_pass_approver)
+    let modules
+    if (u.role === 'admin') {
+      modules = [...allScreenCodes]
+    } else if (u.use_custom_permissions) {
+      const set = new Set(userPermsMap.get(u.id) || [])
+      if (isPassApprover && u.role !== 'vendor') set.add('approvals')
+      modules = [...set]
+    } else {
+      const set = new Set(rolePermsMap.get(u.role_id) || [])
+      if (isPassApprover && u.role !== 'vendor') set.add('approvals')
+      modules = [...set]
+    }
+    return {
+      id: Number(u.id),
+      name: u.name,
+      email: u.email,
+      department: u.department,
+      phone: u.phone,
+      role: u.role,
+      roleName: u.role_name,
+      isPassApprover,
+      useCustomPermissions: Boolean(u.use_custom_permissions),
+      modules: modules.sort(),
+    }
+  })
 
   const roles = rolesRes.rows.map((r) => ({
     id: Number(r.id),
@@ -581,7 +614,112 @@ workflowsRouter.get('/', async (_req, res) => {
     users: users.filter((u) => u.role === r.code),
   }))
 
-  res.json({ roles, users })
+  res.json({
+    screens: screensRes.rows.map((s) => ({ code: s.code, name: s.name, group: s.group_name })),
+    employees: users,
+    roles,
+    users,
+  })
+})
+
+workflowsRouter.put('/modules', async (req, res) => {
+  const { updates } = parse(
+    z.object({
+      updates: z
+        .array(
+          z.object({
+            userId: z.coerce.number().int().positive(),
+            modules: z.array(z.string().trim().min(1)).max(100),
+          }),
+        )
+        .min(1)
+        .max(200),
+    }),
+    req.body,
+  )
+
+  const validScreens = new Set((await query('SELECT code FROM screens')).rows.map((s) => s.code))
+  for (const upd of updates) {
+    for (const m of upd.modules) {
+      if (!validScreens.has(m)) throw badRequest(`Unknown module: ${m}`)
+    }
+  }
+
+  const mails = await tx(async (db) => {
+    const changedUsers = []
+    for (const upd of updates) {
+      const target = (
+        await db.query(
+          `SELECT u.id, u.name, r.code AS role FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = $1`,
+          [upd.userId],
+        )
+      ).rows[0]
+      if (!target || target.role === 'admin') continue
+      const uniqueMods = [...new Set(upd.modules)]
+      const canApprove = target.role !== 'vendor' && uniqueMods.includes('approvals')
+      await db.query(
+        `UPDATE users SET use_custom_permissions = true, is_pass_approver = $1, updated_at = now() WHERE id = $2`,
+        [canApprove, target.id],
+      )
+      await db.query(`DELETE FROM user_permissions WHERE user_id = $1`, [target.id])
+      if (uniqueMods.length > 0) {
+        await db.query(
+          `INSERT INTO user_permissions (user_id, screen_code) SELECT $1, unnest($2::text[])`,
+          [target.id, uniqueMods],
+        )
+      }
+      changedUsers.push({ id: target.id, name: target.name, modules: uniqueMods })
+    }
+
+    await audit(db, {
+      actor: req.user,
+      action: 'WORKFLOW_UPDATE',
+      entityType: 'workflow',
+      entityRef: 'employee-module-access',
+      details: { updatedCount: changedUsers.length, users: changedUsers.map((u) => ({ id: u.id, name: u.name, modules: u.modules })) },
+      ip: req.ip,
+    })
+
+    return notifyAdmins(db, {
+      subject: 'Employee Module Access Updated',
+      message: `${req.user.name} updated module permissions for ${changedUsers.length} employee(s).`,
+      details: {
+        'Updated By': req.user.name,
+        Employees: changedUsers.map((u) => `${u.name} (${u.modules.length} modules)`).join(', ') || 'None',
+      },
+      link: '/workflows',
+    })
+  })
+
+  sendEmails(mails)
+  res.json({ ok: true, updated: updates.length })
+})
+
+workflowsRouter.post('/users/:id/reset', async (req, res) => {
+  const userId = idParam(req.params.id)
+  await tx(async (db) => {
+    const target = (
+      await db.query(
+        `SELECT u.id, u.name, r.code AS role FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = $1`,
+        [userId],
+      )
+    ).rows[0]
+    if (!target) throw notFound('User not found')
+    await db.query(
+      `UPDATE users SET use_custom_permissions = false, is_pass_approver = $1, updated_at = now() WHERE id = $2`,
+      [target.role === 'approver' || target.role === 'admin', target.id],
+    )
+    await db.query(`DELETE FROM user_permissions WHERE user_id = $1`, [target.id])
+    await audit(db, {
+      actor: req.user,
+      action: 'WORKFLOW_UPDATE',
+      entityType: 'workflow',
+      entityRef: `reset-user-${target.id}`,
+      details: { userName: target.name, resetToRole: target.role },
+      ip: req.ip,
+    })
+  })
+  res.json({ ok: true })
 })
 
 workflowsRouter.put('/approvers', async (req, res) => {

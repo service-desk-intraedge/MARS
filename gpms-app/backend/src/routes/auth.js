@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs'
 import rateLimit from 'express-rate-limit'
 import { config } from '../config.js'
 import { one, query, tx } from '../db.js'
-import { authenticate, signToken } from '../lib/auth.js'
+import { authenticate, effectivePermissionsForUser, signToken } from '../lib/auth.js'
 import { sendEmails, audit } from '../lib/events.js'
 import { badRequest, conflict, unauthorized, parse } from '../lib/http.js'
 import { optText, passwordSchema, z } from '../lib/validators.js'
@@ -15,16 +15,12 @@ const hashToken = (t) => createHash('sha256').update(t).digest('hex')
 
 export async function profile(userId) {
   const u = await one(
-    `SELECT u.id, u.name, u.email, u.department, u.phone, u.vendor_id, u.gate_permissions, r.code AS role, r.name AS role_name,
-            (SELECT array_agg(screen_code ORDER BY screen_code) FROM role_permissions WHERE role_id = r.id) AS permissions
+    `SELECT u.id, u.name, u.email, u.department, u.phone, u.vendor_id, u.gate_permissions, u.is_pass_approver, u.use_custom_permissions, r.id AS role_id, r.code AS role, r.name AS role_name
        FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = $1`,
     [userId],
   )
-  let permissions = u.permissions || []
-  if (u.role === 'admin') {
-    const screens = await query('SELECT code FROM screens')
-    permissions = screens.rows.map((s) => s.code)
-  }
+  const perms = await effectivePermissionsForUser(u)
+  const permissions = [...perms].sort()
   return { id: u.id, name: u.name, email: u.email, department: u.department, phone: u.phone, vendorId: u.vendor_id, role: u.role, roleName: u.role_name, permissions, gatePermissions: u.gate_permissions || [] }
 }
 

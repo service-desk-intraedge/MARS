@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Info, Save, Search, ShieldCheck, Users } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronDown, RotateCcw, Save, Search, X } from 'lucide-react'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { PageHeader, Card, Button, Loading } from '../components/ui.jsx'
@@ -9,33 +9,160 @@ const ROLE_BADGE_COLORS = {
   approver: 'bg-indigo-100 text-indigo-800 border-indigo-200',
   security: 'bg-amber-100 text-amber-800 border-amber-200',
   store: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  requester: 'bg-slate-100 text-slate-700 border-slate-200',
   user: 'bg-slate-100 text-slate-700 border-slate-200',
   vendor: 'bg-sky-100 text-sky-800 border-sky-200',
 }
 
+const sameSet = (a = [], b = []) => {
+  if (a.length !== b.length) return false
+  const s = new Set(a)
+  return b.every((x) => s.has(x))
+}
+
+function SearchableDropdown({ value, onChange, options, placeholder = 'Select...', searchPlaceholder = 'Type to search...', ariaLabel }) {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const wrapRef = useRef(null)
+  const inputRef = useRef(null)
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false)
+      }
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onDocClick)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDocClick)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (open) {
+      setTimeout(() => inputRef.current?.focus(), 0)
+    } else {
+      setQ('')
+    }
+  }, [open])
+
+  const selected = options.find((o) => o.value === value)
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase()
+    if (!term) return options
+    return options.filter((o) => `${o.label} ${o.sub || ''}`.toLowerCase().includes(term))
+  }, [options, q])
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-left text-sm text-slate-800 hover:border-slate-300 focus:bg-white focus:border-brand-500 focus:outline-none"
+      >
+        <span className="truncate font-medium">{selected ? selected.label : placeholder}</span>
+        <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && (
+        <div className="absolute z-30 mt-1.5 w-full rounded-xl border border-slate-200 bg-white shadow-lg shadow-slate-200/70 overflow-hidden">
+          <div className="p-2 border-b border-slate-100 bg-slate-50/60">
+            <div className="relative flex items-center">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-brand-500"
+              />
+              {q && (
+                <button
+                  type="button"
+                  onClick={() => setQ('')}
+                  className="absolute right-2 text-slate-400 hover:text-slate-600"
+                  aria-label="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="max-h-64 overflow-y-auto divide-y divide-slate-50">
+            {filtered.length === 0 ? (
+              <div className="px-3 py-4 text-center text-xs text-slate-400">No matches found</div>
+            ) : (
+              filtered.map((opt) => {
+                const isSelected = opt.value === value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      onChange(opt.value)
+                      setOpen(false)
+                    }}
+                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                      isSelected ? 'bg-brand-50 text-brand-800 font-semibold' : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate">{opt.label}</div>
+                      {opt.sub && <div className="text-[11px] text-slate-400 truncate">{opt.sub}</div>}
+                    </div>
+                    {isSelected && <Check className="w-3.5 h-3.5 text-brand-600 shrink-0" />}
+                  </button>
+                )
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Workflows() {
-  const { toast } = useAuth()
-  const [roles, setRoles] = useState([])
-  const [selectedIds, setSelectedIds] = useState([])
-  const [initialIds, setInitialIds] = useState([])
-  const [search, setSearch] = useState('')
+  const { toast, refreshUser } = useAuth()
+  const [screens, setScreens] = useState([])
+  const [employees, setEmployees] = useState([])
+  const [selectedUserId, setSelectedUserId] = useState('')
+  const [roleFilter, setRoleFilter] = useState('ALL')
+  const [modulesMap, setModulesMap] = useState({})
+  const [initialMap, setInitialMap] = useState({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
 
-  const load = () => {
+  const load = (preserveId) => {
     setLoading(true)
     api
       .get('/workflows')
       .then((res) => {
-        const nextRoles = res?.roles || []
-        setRoles(nextRoles)
-        const enabled = (res?.users || [])
-          .filter((u) => u.role !== 'vendor' && u.role !== 'admin' && u.isPassApprover)
-          .map((u) => Number(u.id))
-        setSelectedIds(enabled)
-        setInitialIds(enabled)
+        const list = res?.employees || res?.users || []
+        setScreens(res?.screens || [])
+        setEmployees(list)
+        const nextMap = {}
+        for (const emp of list) {
+          nextMap[emp.id] = [...(emp.modules || [])]
+        }
+        setModulesMap(nextMap)
+        setInitialMap(nextMap)
+        const targetId = preserveId && list.some((e) => String(e.id) === String(preserveId))
+          ? String(preserveId)
+          : list[0]
+          ? String(list[0].id)
+          : ''
+        setSelectedUserId(targetId)
       })
-      .catch((e) => toast(e.message || 'Failed to load approval workflows', 'error'))
+      .catch((e) => toast(e.message || 'Failed to load employees & modules', 'error'))
       .finally(() => setLoading(false))
   }
 
@@ -43,318 +170,331 @@ export default function Workflows() {
     load()
   }, [])
 
-  const toggleApprover = (userId) => {
-    const id = Number(userId)
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    )
+  const roleOptions = useMemo(() => {
+    const counts = new Map()
+    const names = new Map()
+    for (const e of employees) {
+      if (e.role) {
+        counts.set(e.role, (counts.get(e.role) || 0) + 1)
+        if (!names.has(e.role)) names.set(e.role, e.roleName || e.role)
+      }
+    }
+    return [
+      { value: 'ALL', label: `All User Types (${employees.length})` },
+      ...Array.from(names.entries()).map(([code, name]) => ({
+        value: code,
+        label: `${name} (${counts.get(code) || 0})`,
+      })),
+    ]
+  }, [employees])
+
+  const filteredEmployees = useMemo(() => {
+    if (roleFilter === 'ALL') return employees
+    return employees.filter((e) => e.role === roleFilter)
+  }, [employees, roleFilter])
+
+  const employeeOptions = useMemo(
+    () =>
+      filteredEmployees.map((emp) => ({
+        value: String(emp.id),
+        label: `${emp.name} — ${emp.roleName}${emp.department ? ` (${emp.department})` : ''}`,
+        sub: emp.email,
+      })),
+    [filteredEmployees],
+  )
+
+  useEffect(() => {
+    if (!filteredEmployees.length) return
+    if (!filteredEmployees.some((e) => String(e.id) === String(selectedUserId))) {
+      setSelectedUserId(String(filteredEmployees[0].id))
+    }
+  }, [filteredEmployees, selectedUserId])
+
+  const selectedEmp = useMemo(
+    () => employees.find((e) => String(e.id) === String(selectedUserId)) || null,
+    [employees, selectedUserId],
+  )
+
+  const isAdmin = selectedEmp?.role === 'admin'
+  const currentModules = selectedEmp ? modulesMap[selectedEmp.id] || [] : []
+  const initialModules = selectedEmp ? initialMap[selectedEmp.id] || [] : []
+  const isDirty = Boolean(selectedEmp && !isAdmin && !sameSet(currentModules, initialModules))
+
+  const toggleModule = (code) => {
+    if (!selectedEmp || isAdmin) return
+    setModulesMap((prev) => {
+      const cur = prev[selectedEmp.id] || []
+      const next = cur.includes(code) ? cur.filter((c) => c !== code) : [...cur, code]
+      return { ...prev, [selectedEmp.id]: next }
+    })
   }
 
-  const isDirty =
-    selectedIds.length !== initialIds.length ||
-    selectedIds.some((id) => !initialIds.includes(id))
+  const setAllModules = (all) => {
+    if (!selectedEmp || isAdmin) return
+    setModulesMap((prev) => ({
+      ...prev,
+      [selectedEmp.id]: all ? screens.map((s) => s.code) : [],
+    }))
+  }
 
-  const saveApprovers = async () => {
+  const resetUser = async () => {
+    if (!selectedEmp || isAdmin) return
+    try {
+      await api.post(`/workflows/users/${selectedEmp.id}/reset`, {})
+      toast(`${selectedEmp.name} reset to ${selectedEmp.roleName} defaults`, 'info')
+      load(selectedEmp.id)
+      refreshUser().catch(() => {})
+    } catch (e) {
+      toast(e.message || 'Failed to reset permissions', 'error')
+    }
+  }
+
+  const savePermissions = async () => {
+    if (!selectedEmp || isAdmin || !isDirty) return
     setSaving(true)
     try {
-      const res = await api.put('/workflows/approvers', { approverIds: selectedIds })
-      const saved = (res?.approverIds || []).map(Number)
-      setSelectedIds(saved)
-      setInitialIds(saved)
-      toast('Gate pass approver permissions updated', 'info')
-      load()
+      await api.put('/workflows/modules', {
+        updates: [{ userId: selectedEmp.id, modules: currentModules }],
+      })
+      toast(`Permissions saved for ${selectedEmp.name}`, 'info')
+      load(selectedEmp.id)
+      refreshUser().catch(() => {})
     } catch (e) {
-      toast(e.message || 'Failed to save approver permissions', 'error')
+      toast(e.message || 'Failed to save permissions', 'error')
     } finally {
       setSaving(false)
     }
   }
 
-  const q = search.trim().toLowerCase()
-  const filterUsers = (users) => {
-    if (!q) return users || []
-    return (users || []).filter(
-      (u) =>
-        u.name?.toLowerCase().includes(q) ||
-        u.email?.toLowerCase().includes(q) ||
-        u.department?.toLowerCase().includes(q),
-    )
-  }
-
-  const approverRole = roles.find((r) => r.code === 'approver')
-  const approverUsers = useMemo(() => filterUsers(approverRole?.users), [approverRole, q])
-  const otherRoles = useMemo(
-    () =>
-      roles
-        .filter((r) => r.code !== 'approver' && (r.users || []).length > 0)
-        .map((r) => ({ ...r, filteredUsers: filterUsers(r.users) }))
-        .filter((r) => !q || r.filteredUsers.length > 0),
-    [roles, q],
-  )
-
-  const selectAllApprovers = () => {
-    const approverIdsOnly = (approverRole?.users || []).map((u) => Number(u.id))
-    setSelectedIds((prev) => [...new Set([...prev, ...approverIdsOnly])])
-  }
-
-  const clearAllApprovers = () => {
-    const approverIdSet = new Set((approverRole?.users || []).map((u) => Number(u.id)))
-    setSelectedIds((prev) => prev.filter((id) => !approverIdSet.has(id)))
-  }
-
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         crumbs={['Administration', 'Approval Workflow']}
-        title="Approval Workflow"
-        subtitle="Check any employee across any role or department to authorize them as a gate pass approver."
-        actions={
-          <Button icon={Save} onClick={saveApprovers} disabled={saving || loading || !isDirty}>
-            {saving ? 'Saving...' : 'Save Changes'}
-          </Button>
-        }
+        title="Employee Authorizations"
+        subtitle="Select an employee or user type to view their details and configure module access."
       />
 
-      <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-sm text-indigo-900 flex items-start gap-3">
-        <Info className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <p className="font-medium">
-            How approvals work ({selectedIds.length} {selectedIds.length === 1 ? 'approver' : 'approvers'} active)
-          </p>
-          <p className="text-xs text-indigo-800 leading-relaxed">
-            <strong>Gate Passes (NRGP, RGP, Scrap, Store):</strong> Check any employee below — from Approvers or any
-            other internal role/department — to allow them to receive approval notifications and approve/reject all
-            gate passes while keeping their primary role access. Inward gate passes route directly to Security.{' '}
-            <strong>Visitor Passes:</strong> Keep the existing workflow — either the selected{' '}
-            <strong>Host</strong> or <strong>Security</strong> can approve, and only they are notified.
-          </p>
-        </div>
-      </div>
-
-      <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search employee by name, email, or department..."
-          className="w-full pl-10 pr-4 py-2 text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400"
-        />
-      </div>
-
       {loading ? (
-        <Loading label="Loading roles and users…" />
+        <Loading label="Loading employees & permissions…" />
       ) : (
-        <div className="space-y-6">
-          {approverRole && (!q || approverUsers.length > 0) && (
-            <Card pad={false} className="overflow-hidden border-indigo-200">
-              <div className="px-5 py-4 bg-gradient-to-r from-indigo-50 to-white border-b border-indigo-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-base font-semibold text-slate-900">{approverRole.name}</h2>
-                      <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                        {(approverRole.users || []).filter((u) => selectedIds.includes(Number(u.id))).length} of{' '}
-                        {(approverRole.users || []).length} enabled
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Primary Approvers — check to authorize approving all gate pass types (NRGP, RGP, Scrap, Store).
-                    </p>
-                  </div>
-                </div>
-                {(approverRole.users || []).length > 0 && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Button tone="secondary" size="sm" onClick={selectAllApprovers}>
-                      Select All
-                    </Button>
-                    <Button tone="secondary" size="sm" onClick={clearAllApprovers}>
-                      Clear
-                    </Button>
-                  </div>
-                )}
+        <Card pad={false}>
+          {/* Top Control Bar — clean 2-row header + searchable selectors */}
+          <div className="px-5 py-4 border-b border-slate-200 bg-white rounded-t-2xl space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Module Permissions</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Configure screen and feature access per employee. Changes take effect immediately in their account.
+                </p>
               </div>
-
-              <div className="p-5">
-                {approverUsers.length === 0 ? (
-                  <p className="text-sm text-slate-500">No matching users in the Approver role.</p>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {approverUsers.map((u) => {
-                      const checked = selectedIds.includes(Number(u.id))
-                      return (
-                        <label
-                          key={u.id}
-                          className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-                            checked
-                              ? 'border-indigo-400 bg-indigo-50/60 shadow-xs'
-                              : 'border-slate-200 bg-white hover:border-slate-300'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                            checked={checked}
-                            onChange={() => toggleApprover(u.id)}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-slate-900 truncate">{u.name}</span>
-                              {checked && <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />}
-                            </div>
-                            <p className="text-xs text-slate-500 truncate">{u.email}</p>
-                            <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                              {u.department && (
-                                <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                                  {u.department}
-                                </span>
-                              )}
-                              <span
-                                className={`text-[11px] font-medium px-2 py-0.5 rounded-md ${
-                                  checked ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
-                                }`}
-                              >
-                                {checked ? 'Can approve all passes' : 'Approval disabled'}
-                              </span>
-                            </div>
-                          </div>
-                        </label>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            </Card>
-          )}
-
-          <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-slate-500" />
-              <h3 className="text-sm font-semibold text-slate-700 uppercase tracking-wider">
-                Other Roles &amp; Departments (Assign Additional Approvers)
-              </h3>
+              <Button icon={Save} onClick={savePermissions} disabled={saving || !isDirty || isAdmin} className="shrink-0 self-start sm:self-auto">
+                {saving ? 'Saving...' : 'Save Permissions'}
+              </Button>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {otherRoles.map((role) => {
-                const isVendorRole = role.code === 'vendor'
-                const isAdminRole = role.code === 'admin'
-                const enabledCount = isAdminRole
-                  ? role.filteredUsers.length
-                  : role.filteredUsers.filter((u) => selectedIds.includes(Number(u.id))).length
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1">
+              <div className="sm:col-span-4">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  User Type
+                </label>
+                <SearchableDropdown
+                  value={roleFilter}
+                  onChange={setRoleFilter}
+                  options={roleOptions}
+                  placeholder="All User Types"
+                  searchPlaceholder="Search user type..."
+                  ariaLabel="Filter by User Type"
+                />
+              </div>
+
+              <div className="sm:col-span-8">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Employee ({filteredEmployees.length})
+                </label>
+                <SearchableDropdown
+                  value={selectedUserId}
+                  onChange={setSelectedUserId}
+                  options={employeeOptions}
+                  placeholder="Select employee..."
+                  searchPlaceholder="Search by name, email, or department..."
+                  ariaLabel="Select Employee"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Selected Employee Details Strip */}
+          {selectedEmp && (
+            <div className="px-5 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+                <div>
+                  <span className="text-slate-400 mr-1">Employee:</span>
+                  <span className="font-semibold text-slate-900">{selectedEmp.name}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 mr-1.5">User Type:</span>
+                  <span
+                    className={`font-semibold px-2 py-0.5 rounded-full border ${
+                      ROLE_BADGE_COLORS[selectedEmp.role] || 'bg-slate-100 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {selectedEmp.roleName}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 mr-1">Email:</span>
+                  <span className="text-slate-700">{selectedEmp.email}</span>
+                </div>
+                {selectedEmp.department && (
+                  <div>
+                    <span className="text-slate-400 mr-1">Department:</span>
+                    <span className="font-medium text-slate-700">{selectedEmp.department}</span>
+                  </div>
+                )}
+                {selectedEmp.phone && (
+                  <div>
+                    <span className="text-slate-400 mr-1">Phone:</span>
+                    <span className="text-slate-700">{selectedEmp.phone}</span>
+                  </div>
+                )}
+                {selectedEmp.useCustomPermissions && !isAdmin && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold">
+                    Custom Access
+                  </span>
+                )}
+                {isDirty && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                    Unsaved Changes
+                  </span>
+                )}
+              </div>
+
+              {isAdmin ? (
+                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800">
+                  Super Admin — Full Default Access
+                </span>
+              ) : (
+                <div className="flex items-center gap-3 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setAllModules(true)}
+                    className="text-brand-600 hover:underline font-medium"
+                  >
+                    Select All
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => setAllModules(false)}
+                    className="text-slate-500 hover:underline font-medium"
+                  >
+                    Clear All
+                  </button>
+                  {selectedEmp.useCustomPermissions && (
+                    <>
+                      <span className="text-slate-300">|</span>
+                      <button
+                        type="button"
+                        onClick={resetUser}
+                        className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 hover:underline font-medium"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Reset to Role Default
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Mobile List View (< sm) — zero horizontal scroll */}
+          {selectedEmp && (
+            <div className="sm:hidden divide-y divide-slate-100 rounded-b-2xl">
+              {screens.map((s) => {
+                const checked = isAdmin || currentModules.includes(s.code)
                 return (
-                  <Card key={role.id} pad={false} className="overflow-hidden">
-                    <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span
-                            className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${
-                              ROLE_BADGE_COLORS[role.code] || 'bg-slate-100 text-slate-700 border-slate-200'
-                            }`}
-                          >
-                            {role.name}
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            {role.filteredUsers.length} {role.filteredUsers.length === 1 ? 'user' : 'users'}
-                          </span>
-                          {!isVendorRole && enabledCount > 0 && (
-                            <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
-                              {isAdminRole ? 'Default access' : `${enabledCount} approver${enabledCount === 1 ? '' : 's'}`}
-                            </span>
-                          )}
-                        </div>
-                        {role.description && (
-                          <p className="text-xs text-slate-500 mt-1">{role.description}</p>
-                        )}
+                  <div key={s.code} className="px-4 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-sm text-slate-900 truncate">{s.name}</div>
+                      <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
+                        <span>{s.group || 'General'}</span>
+                        <span className="text-slate-300">·</span>
+                        <span className="font-mono text-slate-400">{s.code}</span>
                       </div>
                     </div>
-                    <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
-                      {role.filteredUsers.map((u) => {
-                        const checked = isAdminRole || selectedIds.includes(Number(u.id))
-                        if (isVendorRole) {
-                          return (
-                            <div key={u.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-sm">
-                              <div className="min-w-0">
-                                <div className="font-medium text-slate-900 truncate">{u.name}</div>
-                                <div className="text-xs text-slate-500 truncate">{u.email}</div>
-                              </div>
-                              <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 shrink-0">
-                                External Vendor
-                              </span>
-                            </div>
-                          )
-                        }
-                        if (isAdminRole) {
-                          return (
-                            <div key={u.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-sm bg-purple-50/30">
-                              <div className="flex items-center gap-3 min-w-0">
-                                <input
-                                  type="checkbox"
-                                  className="h-4 w-4 rounded border-slate-300 text-indigo-600 opacity-70 cursor-not-allowed shrink-0"
-                                  checked
-                                  disabled
-                                />
-                                <div className="min-w-0">
-                                  <div className="font-medium text-slate-900 truncate flex items-center gap-1.5">
-                                    <span className="truncate">{u.name}</span>
-                                    <CheckCircle2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                                  </div>
-                                  <div className="text-xs text-slate-500 truncate">{u.email}</div>
-                                </div>
-                              </div>
-                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-purple-100 text-purple-700 shrink-0">
-                                Default Access
-                              </span>
-                            </div>
-                          )
-                        }
-                        return (
-                          <label
-                            key={u.id}
-                            className={`px-4 py-2.5 flex items-center justify-between gap-3 text-sm cursor-pointer transition-colors ${
-                              checked ? 'bg-indigo-50/50' : 'hover:bg-slate-50'
-                            }`}
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <input
-                                type="checkbox"
-                                className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 shrink-0"
-                                checked={checked}
-                                onChange={() => toggleApprover(u.id)}
-                              />
-                              <div className="min-w-0">
-                                <div className="font-medium text-slate-900 truncate flex items-center gap-1.5">
-                                  <span className="truncate">{u.name}</span>
-                                  {checked && <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
-                                </div>
-                                <div className="text-xs text-slate-500 truncate">{u.email}</div>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {u.department && (
-                                <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                                  {u.department}
-                                </span>
-                              )}
-                              {checked && (
-                                <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700">
-                                  Approver
-                                </span>
-                              )}
-                            </div>
-                          </label>
-                        )
-                      })}
-                    </div>
-                  </Card>
+                    <label
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs shrink-0 whitespace-nowrap transition-colors ${
+                        isAdmin
+                          ? 'border-purple-200 bg-purple-50 text-purple-800 cursor-not-allowed opacity-85'
+                          : checked
+                          ? 'border-brand-300 bg-brand-50 text-brand-800 font-medium cursor-pointer'
+                          : 'border-slate-200 bg-white text-slate-600 cursor-pointer'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                        checked={checked}
+                        disabled={isAdmin}
+                        onChange={() => toggleModule(s.code)}
+                      />
+                      <span>{s.code === 'approvals' ? 'approve' : 'access'}</span>
+                    </label>
+                  </div>
                 )
               })}
             </div>
-          </div>
-        </div>
+          )}
+
+          {/* Desktop 3-Column Feature / Category / Actions Table (sm+) */}
+          {selectedEmp && (
+            <div className="hidden sm:block overflow-x-auto rounded-b-2xl">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500 bg-white">
+                    <th className="px-5 py-3 w-2/5">Feature</th>
+                    <th className="px-5 py-3 w-1/4">Category</th>
+                    <th className="px-5 py-3">Authorization</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {screens.map((s) => {
+                    const checked = isAdmin || currentModules.includes(s.code)
+                    return (
+                      <tr key={s.code} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-5 py-3">
+                          <span className="font-semibold text-slate-900">{s.name}</span>
+                          <span className="ml-2 text-xs text-slate-400 font-mono">{s.code}</span>
+                        </td>
+                        <td className="px-5 py-3 text-xs text-slate-600">{s.group || 'General'}</td>
+                        <td className="px-5 py-3">
+                          <label
+                            className={`inline-flex items-center gap-2 px-3 py-1 rounded-lg border text-xs transition-colors ${
+                              isAdmin
+                                ? 'border-purple-200 bg-purple-50 text-purple-800 cursor-not-allowed opacity-85'
+                                : checked
+                                ? 'border-brand-300 bg-brand-50 text-brand-800 font-medium cursor-pointer'
+                                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 cursor-pointer'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                              checked={checked}
+                              disabled={isAdmin}
+                              onChange={() => toggleModule(s.code)}
+                            />
+                            <span>{s.code === 'approvals' ? 'approve / review' : 'access'}</span>
+                          </label>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
       )}
     </div>
   )
