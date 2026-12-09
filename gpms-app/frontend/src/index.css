@@ -51,6 +51,68 @@ div:has(> table),
   scrollbar-width: none;
 }
 
+/* Scoped neumorphism (Soft UI) utilities for the login & password reset forms */
+.neo-surface {
+  background-color: #e9eef5;
+}
+
+.neo-card {
+  background: #e9eef5;
+  border-radius: 1.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 14px 14px 30px #c7d0df, -14px -14px 30px #ffffff;
+}
+
+.neo-input {
+  background: #e9eef5 !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  box-shadow: inset 4px 4px 8px #cbd3e0, inset -4px -4px 8px #ffffff !important;
+}
+
+.neo-input:focus {
+  border-color: rgba(75, 69, 224, 0.45) !important;
+  box-shadow: inset 4px 4px 8px #cbd3e0, inset -4px -4px 8px #ffffff, 0 0 0 3px rgba(75, 69, 224, 0.16) !important;
+}
+
+/* Keep browser-autofilled inputs matching the soft neumorphic surface */
+.neo-input:-webkit-autofill,
+.neo-input:-webkit-autofill:hover,
+.neo-input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #e9eef5 inset, inset 4px 4px 8px #cbd3e0, inset -4px -4px 8px #ffffff !important;
+  -webkit-text-fill-color: #1e293b !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+.neo-btn-primary {
+  background: linear-gradient(135deg, #524ce8 0%, #3d37c4 100%);
+  box-shadow: 6px 6px 14px #c5cde0, -4px -4px 12px #ffffff;
+  border: none;
+}
+
+.neo-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #4b45e0 0%, #352fb4 100%);
+  box-shadow: 8px 8px 16px #bfc8dc, -5px -5px 14px #ffffff;
+}
+
+.neo-btn-primary:active:not(:disabled) {
+  box-shadow: inset 3px 3px 8px rgba(15, 23, 42, 0.28);
+}
+
+.neo-btn-secondary {
+  background: #e9eef5 !important;
+  border: 1px solid rgba(255, 255, 255, 0.7) !important;
+  box-shadow: 5px 5px 12px #c8d1e0, -5px -5px 12px #ffffff !important;
+}
+
+.neo-btn-secondary:hover:not(:disabled) {
+  background: #edf1f8 !important;
+  box-shadow: 7px 7px 14px #c3ccd9, -6px -6px 14px #ffffff !important;
+}
+
+.neo-btn-secondary:active:not(:disabled) {
+  box-shadow: inset 3px 3px 7px #cbd3e0, inset -3px -3px 7px #ffffff !important;
+}
+
 @media print {
   @page {
     size: auto;

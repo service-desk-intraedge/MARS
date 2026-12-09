@@ -29,9 +29,9 @@ export function PageHeader({ crumbs = [], title, subtitle, actions }) {
 
 export function Card({ title, actions, children, className = '', pad = true }) {
   return (
-    <div className={`print-area min-w-0 rounded-2xl border border-slate-200/60 bg-white shadow-sm shadow-slate-200/50 ${className}`}>
+    <div className={`print-area min-w-0 rounded-2xl border border-white/90 bg-white/85 backdrop-blur-md shadow-[0_8px_24px_-8px_rgba(30,41,59,0.08)] ring-1 ring-slate-200/60 ${className}`}>
       {(title || actions) && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 border-b border-slate-100 px-4 py-3 sm:px-6 sm:py-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 border-b border-slate-100/80 px-4 py-3 sm:px-6 sm:py-4">
           {title && <div className="min-w-0 text-sm sm:text-base font-semibold tracking-tight text-slate-800 break-words">{title}</div>}
           {actions && <div className="min-w-0 flex-wrap shrink-0">{actions}</div>}
         </div>
@@ -117,7 +117,7 @@ export function Select({ options, placeholder, className = '', ...props }) {
 
 export function Stat({ label, value, tone = 'text-slate-900', icon: Icon, sub }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="rounded-2xl border border-white/90 bg-white/85 backdrop-blur-md p-5 shadow-[0_8px_24px_-8px_rgba(30,41,59,0.08)] ring-1 ring-slate-200/60">
       <div className="flex items-center justify-between text-xs font-medium text-slate-500">
         {label}
         {Icon && <Icon size={16} className="text-slate-400" />}

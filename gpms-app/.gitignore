@@ -4,3 +4,6 @@ dist
 backend/.devdb
 backend/uploads/*
 !backend/uploads/.gitkeep
+
+.env.*
+!.env.example

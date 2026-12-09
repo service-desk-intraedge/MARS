@@ -200,57 +200,69 @@ export default function Dashboard() {
 
         {/* 4 KPI summary cards for personal requests with type-wise partition */}
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
+          <div className="rounded-2xl border border-white/90 bg-white/85 backdrop-blur-md p-4 sm:p-5 shadow-[0_8px_24px_-8px_rgba(30,41,59,0.08)] ring-1 ring-slate-200/60 flex flex-col justify-between transition hover:-translate-y-0.5">
             <div>
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Requests</span>
-                {typeFilter !== 'ALL' && (
-                  <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
-                    {typeFilter}
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {typeFilter !== 'ALL' && (
+                    <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
+                      {typeFilter}
+                    </span>
+                  )}
+                  <div className="rounded-lg bg-slate-100 text-slate-600 p-1.5"><Activity size={15} /></div>
+                </div>
               </div>
               <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">{activeCounts.total ?? 0}</div>
             </div>
             {renderPartition('total', 'All submissions')}
           </div>
-          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
+          <div className="rounded-2xl border border-white/90 bg-white/85 backdrop-blur-md p-4 sm:p-5 shadow-[0_8px_24px_-8px_rgba(30,41,59,0.08)] ring-1 ring-slate-200/60 flex flex-col justify-between transition hover:-translate-y-0.5">
             <div>
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">Pending Review</span>
-                {typeFilter !== 'ALL' && (
-                  <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
-                    {typeFilter}
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {typeFilter !== 'ALL' && (
+                    <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
+                      {typeFilter}
+                    </span>
+                  )}
+                  <div className="rounded-lg bg-amber-50 text-amber-600 p-1.5"><Clock size={15} /></div>
+                </div>
               </div>
               <div className="mt-2 text-2xl sm:text-3xl font-bold text-amber-600">{activeCounts.Pending ?? 0}</div>
             </div>
             {renderPartition('Pending', 'Awaiting approvers')}
           </div>
-          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
+          <div className="rounded-2xl border border-white/90 bg-white/85 backdrop-blur-md p-4 sm:p-5 shadow-[0_8px_24px_-8px_rgba(30,41,59,0.08)] ring-1 ring-slate-200/60 flex flex-col justify-between transition hover:-translate-y-0.5">
             <div>
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">Approved</span>
-                {typeFilter !== 'ALL' && (
-                  <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
-                    {typeFilter}
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {typeFilter !== 'ALL' && (
+                    <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
+                      {typeFilter}
+                    </span>
+                  )}
+                  <div className="rounded-lg bg-emerald-50 text-emerald-600 p-1.5"><CheckCircle2 size={15} /></div>
+                </div>
               </div>
               <div className="mt-2 text-2xl sm:text-3xl font-bold text-emerald-600">{activeCounts.Approved ?? 0}</div>
             </div>
             {renderPartition('Approved', 'Ready for movement')}
           </div>
-          <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
+          <div className="rounded-2xl border border-white/90 bg-white/85 backdrop-blur-md p-4 sm:p-5 shadow-[0_8px_24px_-8px_rgba(30,41,59,0.08)] ring-1 ring-slate-200/60 flex flex-col justify-between transition hover:-translate-y-0.5">
             <div>
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">Rejected / Hold</span>
-                {typeFilter !== 'ALL' && (
-                  <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
-                    {typeFilter}
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {typeFilter !== 'ALL' && (
+                    <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
+                      {typeFilter}
+                    </span>
+                  )}
+                  <div className="rounded-lg bg-rose-50 text-rose-600 p-1.5"><AlertCircle size={15} /></div>
+                </div>
               </div>
               <div className="mt-2 text-2xl sm:text-3xl font-bold text-rose-600">{activeCounts.Rejected ?? 0}</div>
             </div>
@@ -266,7 +278,7 @@ export default function Dashboard() {
                 <button
                   key={type}
                   onClick={() => navigate(`/passes/${type}/new`)}
-                  className="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200/80 p-3.5 text-left transition hover:border-brand-400 hover:bg-brand-50/30 group"
+                  className="flex flex-col items-start gap-2 rounded-xl border border-slate-200/70 bg-white/80 p-3.5 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-brand-300 hover:bg-brand-50/40 hover:shadow-md group"
                 >
                   <div className={`p-2 rounded-lg ${tone}`}>
                     <Icon size={18} />
@@ -415,7 +427,7 @@ export default function Dashboard() {
       {/* 4 Professional Operational Stat Cards */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {/* Stat 1: Gate Passes Today */}
-        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between">
+        <div className="rounded-2xl border border-white/90 bg-white/85 backdrop-blur-md p-4 sm:p-5 shadow-[0_8px_24px_-8px_rgba(30,41,59,0.08)] ring-1 ring-slate-200/60 flex flex-col justify-between transition hover:-translate-y-0.5">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Passes Today</span>
@@ -437,8 +449,8 @@ export default function Dashboard() {
         {/* Stat 2: Pending Approvals */}
         <div 
           onClick={() => can('approvals') && navigate('/approvals')}
-          className={`rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between transition ${
-            can('approvals') ? 'cursor-pointer hover:border-amber-300 hover:bg-amber-50/20' : ''
+          className={`rounded-2xl border border-white/90 bg-white/85 backdrop-blur-md p-4 sm:p-5 shadow-[0_8px_24px_-8px_rgba(30,41,59,0.08)] ring-1 ring-slate-200/60 flex flex-col justify-between transition ${
+            can('approvals') ? 'cursor-pointer hover:-translate-y-0.5 hover:ring-amber-300' : ''
           }`}
         >
           <div>
@@ -461,8 +473,8 @@ export default function Dashboard() {
         {/* Stat 3: Visitors Today */}
         <div 
           onClick={() => can('visitors') && navigate('/visitors')}
-          className={`rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between transition ${
-            can('visitors') ? 'cursor-pointer hover:border-teal-300 hover:bg-teal-50/20' : ''
+          className={`rounded-2xl border border-white/90 bg-white/85 backdrop-blur-md p-4 sm:p-5 shadow-[0_8px_24px_-8px_rgba(30,41,59,0.08)] ring-1 ring-slate-200/60 flex flex-col justify-between transition ${
+            can('visitors') ? 'cursor-pointer hover:-translate-y-0.5 hover:ring-teal-300' : ''
           }`}
         >
           <div>
@@ -488,8 +500,8 @@ export default function Dashboard() {
         {/* Stat 4: Awaiting Gate Movement */}
         <div 
           onClick={() => can('gate') && navigate('/gate')}
-          className={`rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-col justify-between transition ${
-            can('gate') ? 'cursor-pointer hover:border-brand-300 hover:bg-brand-50/20' : ''
+          className={`rounded-2xl border border-white/90 bg-white/85 backdrop-blur-md p-4 sm:p-5 shadow-[0_8px_24px_-8px_rgba(30,41,59,0.08)] ring-1 ring-slate-200/60 flex flex-col justify-between transition ${
+            can('gate') ? 'cursor-pointer hover:-translate-y-0.5 hover:ring-brand-300' : ''
           }`}
         >
           <div>

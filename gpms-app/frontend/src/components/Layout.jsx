@@ -161,8 +161,8 @@ export default function Layout() {
   }
 
   const sidebar = (
-    <nav className="flex h-full flex-col bg-navy-900 text-slate-300">
-      <div className="flex flex-col items-start px-5 py-5 border-b border-white/5">
+    <nav className="flex h-full flex-col bg-gradient-to-b from-[#10132e] via-[#13173a] to-[#1a1e4d] text-slate-300">
+      <div className="flex flex-col items-start px-5 py-5 border-b border-white/10">
         <img src="/mars-logo-white.svg" alt="MARS" className="h-8 w-auto" />
         <div className="mt-1.5 pl-[2px] text-[10px] tracking-wider font-semibold text-slate-400 uppercase">
           Gate Pass Management System
@@ -187,9 +187,9 @@ export default function Layout() {
                     end={to === '/'}
                     onClick={() => setOpen(false)}
                     className={({ isActive }) =>
-                      `group flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium transition-all ${
+                      `group flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition-all ${
                         isActive
-                          ? 'bg-white/10 text-white font-semibold shadow-xs border border-white/10'
+                          ? 'bg-brand-500/20 text-white font-semibold shadow-xs border border-brand-400/30'
                           : 'text-slate-300 hover:bg-white/5 hover:text-white'
                       }`
                     }
@@ -252,10 +252,20 @@ export default function Layout() {
   )
 
   return (
-    <div className="flex min-h-screen">
+    <div className="relative flex min-h-screen bg-[#eef3ff]">
+      {/* Airy architectural glass-ribbon background behind frosted workspace cards */}
+      <div aria-hidden="true" className="no-print pointer-events-none fixed inset-0 z-0 overflow-hidden">
+        <img
+          src="/dashboard-bg.jpg"
+          alt=""
+          className="h-full w-full object-cover object-center opacity-75"
+        />
+        <div className="absolute inset-0 bg-gradient-to-br from-white/35 via-transparent to-[#e0e7ff]/30" />
+      </div>
+
       {/* Desktop Sidebar with Collapse Support */}
       <aside
-        className={`no-print fixed inset-y-0 left-0 hidden lg:block transition-all duration-300 z-30 ${
+        className={`no-print fixed inset-y-0 left-0 hidden lg:block transition-all duration-300 z-30 shadow-xl shadow-navy-900/10 ${
           collapsed ? '-translate-x-full w-60' : 'translate-x-0 w-60'
         }`}
       >
@@ -273,11 +283,11 @@ export default function Layout() {
       )}
 
       <div
-        className={`flex min-w-0 flex-1 flex-col max-w-full transition-all duration-300 ${
+        className={`relative z-10 flex min-w-0 flex-1 flex-col max-w-full transition-all duration-300 ${
           collapsed ? 'lg:pl-0' : 'lg:pl-60'
         }`}
       >
-        <header className="no-print sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md shadow-xs">
+        <header className="no-print sticky top-0 z-40 border-b border-white/80 bg-white/75 backdrop-blur-xl shadow-xs">
           {/* Top Row: Menu Button, Logo, and Profile/Notifications */}
           <div className="flex items-center gap-3 px-4 py-2.5 sm:px-6">
             {/* Universal Menu Button to toggle/collapse sidebar */}
