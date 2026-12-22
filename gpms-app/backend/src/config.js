@@ -6,6 +6,10 @@ function required(name, fallback) {
 
 const env = process.env.NODE_ENV || 'development'
 
+const appUrl = (process.env.APP_URL || (process.env.RAILWAY_PUBLIC_DOMAIN
+  ? 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN
+  : 'http://localhost:5173')).replace(/\/+$/, '')
+
 export const config = {
   env,
   isProd: env === 'production',
@@ -16,8 +20,8 @@ export const config = {
   jwtSecret: env === 'production' ? required('JWT_SECRET') : process.env.JWT_SECRET || 'dev-only-insecure-secret-change-me',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
   jwtRememberExpiresIn: '30d',
-  corsOrigin: (process.env.CORS_ORIGIN || 'http://localhost:5173').split(','),
-  appUrl: process.env.APP_URL || 'http://localhost:5173',
+  corsOrigin: (process.env.CORS_ORIGIN || appUrl).split(','),
+  appUrl,
   uploadDir: process.env.UPLOAD_DIR || 'uploads',
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 5),
   smtp: process.env.SMTP_HOST || process.env.SMTP_SERVICE

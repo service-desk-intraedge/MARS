@@ -3,3 +3,6 @@
 backend/.env
 backend/.devdb
 backend/uploads
+**/.env*
+.env*
+middleware/test-*.js

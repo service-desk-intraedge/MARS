@@ -30,13 +30,6 @@ export function createApp() {
     res.json({ status: 'ok', time: new Date().toISOString() })
   })
 
-  app.get('/api/reset-admin-pwd', async (_req, res) => {
-    const bcrypt = await import('bcryptjs');
-    const hash = await bcrypt.hash('Admin@12345', 10);
-    await query('UPDATE users SET password_hash = $1 WHERE email = $2', [hash, 'admin@gpms.local']);
-    res.json({ status: 'password reset' });
-  });
-
   const v1 = express.Router()
   v1.use('/auth', authRouter)
   v1.use('/public', publicVisitorRouter)
@@ -56,7 +49,7 @@ export function createApp() {
   v1.use('/reports', reportsRouter)
   v1.use('/notifications', notificationsRouter)
   app.use('/api/v1', v1)
-  app.use('/api', (req, res, next) => { console.log('404 on:', req.method, req.originalUrl); next(notFound('API route not found')); })
+  app.use('/api', (_req, _res, next) => next(notFound('API route not found')))
 
   // Optional single-server deployment: serve the built frontend from the same origin.
   const dist = path.resolve(process.env.FRONTEND_DIST || '../frontend/dist')

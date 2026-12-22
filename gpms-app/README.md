@@ -69,6 +69,8 @@ The 22 end-to-end tests run against a throwaway PostgreSQL 18 instance. They cov
 
 ## 4. Deploy
 
+For client testing see [Railway UAT deployment](deploy/railway.md).
+
 ```bash
 # .env next to docker-compose.yml: DB_PASSWORD, JWT_SECRET, APP_URL, SMTP_*
 docker compose up -d --build
