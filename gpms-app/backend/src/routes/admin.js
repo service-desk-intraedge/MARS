@@ -139,6 +139,7 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
     user: userFilter,
     role: roleFilter,
     action: actionFilter,
+    overdue,
     format,
   } = req.query
 
@@ -306,6 +307,15 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
         ) AS pass_type,
         COALESCE(gp.department, 'Main Plant') AS department,
         COALESCE(vn.name, v.coming_from, w.party_name, 'Mars International India') AS company_code,
+        COALESCE(gp.vehicle_no, w.vehicle_no) AS vehicle_no,
+        COALESCE(rd.revised_return_date, rd.expected_return_date) AS expected_return_date,
+        COALESCE(
+          gp.gate_pass_type = 'RGP'
+          AND gp.gate_status = 'Exited'
+          AND gp.deleted_at IS NULL
+          AND COALESCE(rd.revised_return_date, rd.expected_return_date) < current_date,
+          false
+        ) AS is_overdue,
         CASE
           WHEN t.event = 'Submitted' THEN 'DRAFT'
           WHEN t.event = 'DirectEntry' THEN 'DRAFT'
@@ -313,7 +323,9 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
           WHEN t.event = 'Rejected' THEN 'PENDING'
           WHEN t.event = 'Resubmitted' THEN 'REJECTED'
           WHEN t.event = 'Renewed' THEN 'APPROVED'
+          WHEN t.event = 'GateExited' AND gp.gate_pass_type = 'RGP' THEN 'GATE EXITED'
           WHEN t.event = 'GateExited' THEN 'APPROVED'
+          WHEN t.event = 'GatePartialReturn' THEN 'GATE EXITED'
           WHEN t.event = 'GateReturned' THEN 'GATE EXITED'
           WHEN t.event = 'CheckedIn' THEN 'APPROVED'
           WHEN t.event = 'CheckedOut' THEN 'CHECKED IN'
@@ -327,7 +339,11 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
           WHEN t.event = 'Rejected' THEN 'REJECTED'
           WHEN t.event = 'Resubmitted' THEN 'PENDING'
           WHEN t.event = 'Renewed' THEN 'DATE REVISED'
+          WHEN t.event = 'GateExited' AND gp.gate_pass_type = 'RGP' THEN
+            CASE WHEN gp.gate_status = 'Returned' THEN 'GATE EXITED' ELSE 'NOT RETURNED' END
           WHEN t.event = 'GateExited' THEN 'GATE EXITED'
+          WHEN t.event = 'GatePartialReturn' THEN
+            CASE WHEN gp.gate_status = 'Returned' THEN 'RETURNED' ELSE 'NOT RETURNED' END
           WHEN t.event = 'GateReturned' THEN 'RETURNED'
           WHEN t.event = 'CheckedIn' THEN 'CHECKED IN'
           WHEN t.event = 'CheckedOut' THEN 'CHECKED OUT'
@@ -338,6 +354,7 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
         COALESCE(t.remarks, 'Status updated') AS reason
       FROM approval_timeline t
       LEFT JOIN gate_passes gp ON t.entity_type = 'gate_pass' AND t.entity_id = gp.id
+      LEFT JOIN rgp_details rd ON rd.gate_pass_id = gp.id
       LEFT JOIN visitor_gate_passes v ON t.entity_type = 'visitor' AND t.entity_id = v.id
       LEFT JOIN weighbridge_entries w ON t.entity_type = 'weighment' AND t.entity_id = w.id
       LEFT JOIN vendors vn ON vn.id = gp.vendor_id
@@ -372,6 +389,9 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
         ) AS pass_type,
         'Main Plant' AS department,
         'Mars International India' AS company_code,
+        NULL::text AS vehicle_no,
+        NULL::date AS expected_return_date,
+        false AS is_overdue,
         CASE
           WHEN a.action = 'DIRECT_CREATE' THEN 'DRAFT'
           WHEN a.action = 'DELETE' THEN 'ACTIVE'
@@ -407,7 +427,7 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
   if (q) {
     params.push(`%${q}%`)
     const p = `$${params.length}`
-    filters.push(`(ticket_no ILIKE ${p} OR title ILIKE ${p} OR changed_by ILIKE ${p} OR company_code ILIKE ${p} OR reason ILIKE ${p})`)
+    filters.push(`(ticket_no ILIKE ${p} OR title ILIKE ${p} OR changed_by ILIKE ${p} OR company_code ILIKE ${p} OR reason ILIKE ${p} OR COALESCE(vehicle_no, '') ILIKE ${p})`)
   }
   if (modFilter && modFilter !== 'All Businesses' && modFilter !== 'All Modules') {
     params.push(modFilter)
@@ -422,8 +442,17 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
     filters.push(`department = $${params.length}`)
   }
   if (statusTo && statusTo !== 'All Statuses (Moved To)') {
-    params.push(statusTo)
-    filters.push(`to_status = $${params.length}`)
+    if (statusTo === 'OVERDUE') {
+      filters.push(`is_overdue = true AND action IN ('GateExited', 'GatePartialReturn')`)
+    } else if (statusTo === 'GATE EXITED') {
+      filters.push(`(to_status = 'GATE EXITED' OR from_status = 'GATE EXITED')`)
+    } else {
+      params.push(statusTo)
+      filters.push(`to_status = $${params.length}`)
+    }
+  }
+  if (overdue === 'true') {
+    filters.push(`is_overdue = true AND action IN ('GateExited', 'GatePartialReturn')`)
   }
   if (userFilter && userFilter !== 'All Users (Changed By)' && userFilter !== 'All Agents') {
     params.push(userFilter)
@@ -508,6 +537,9 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
       title: r.title,
       companyCode: r.company_code,
       department: r.department,
+      vehicleNo: r.vehicle_no || null,
+      expectedReturnDate: r.expected_return_date || null,
+      isOverdue: Boolean(r.is_overdue),
       module: r.module,
       transition: {
         from: r.from_status,
@@ -536,7 +568,9 @@ auditRouter.get('/', requirePermission('audit'), async (req, res) => {
         'CHECKED IN',
         'CHECKED OUT',
         'GATE EXITED',
+        'NOT RETURNED',
         'RETURNED',
+        'OVERDUE',
         'DIRECT CREATE',
         'DATE REVISED',
         'WEIGHED',

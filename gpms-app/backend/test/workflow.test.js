@@ -531,4 +531,31 @@ describe('masters, reports, dashboards', () => {
       setEmailTransportForTest(null)
     }
   })
+
+  test('audit log shows RGP Gate Exited -> Not Returned until returned, and supports Not Returned / Returned / Overdue filters', async () => {
+    const rgp = (await requester.post('/api/v1/gate-passes', nrgp({ type: 'RGP', sealNo: null, expectedReturnDate: futureDate() }))).body
+    await prodApprover.post(`/api/v1/gate-passes/${rgp.id}/decision`, { decision: 'Approved' })
+    await security.post(`/api/v1/gate-passes/${rgp.id}/gate`, { action: 'exit' })
+
+    const notReturned = await admin.get('/api/v1/audit?passType=RGP&statusTo=NOT%20RETURNED')
+    assert.equal(notReturned.status, 200)
+    const exitRow = notReturned.body.data.find((r) => r.ticket === rgp.passNo)
+    assert.ok(exitRow)
+    assert.equal(exitRow.transition.from, 'GATE EXITED')
+    assert.equal(exitRow.transition.to, 'NOT RETURNED')
+
+    await security.post(`/api/v1/gate-passes/${rgp.id}/gate`, { action: 'return', returnedQty: 2 })
+    const afterReturn = await admin.get('/api/v1/audit?passType=RGP&statusTo=NOT%20RETURNED')
+    assert.ok(!afterReturn.body.data.some((r) => r.ticket === rgp.passNo))
+
+    const returned = await admin.get('/api/v1/audit?passType=RGP&statusTo=RETURNED')
+    const retRow = returned.body.data.find((r) => r.ticket === rgp.passNo)
+    assert.ok(retRow)
+    assert.equal(retRow.transition.from, 'GATE EXITED')
+    assert.equal(retRow.transition.to, 'RETURNED')
+
+    const overdueRes = await admin.get('/api/v1/audit?overdue=true')
+    assert.equal(overdueRes.status, 200)
+    assert.ok(Array.isArray(overdueRes.body.data))
+  })
 })

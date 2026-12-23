@@ -50,6 +50,9 @@ const FACTORY_CHECKLIST = [
   { key: 'noPhotography', label: 'No photography or recording without written authorization' },
   { key: 'designatedWalkways', label: 'Walk only along designated pedestrian walkways and adhere to plant safety markings' },
   { key: 'emergencyEvac', label: 'In case of alarm, follow host immediately to the designated assembly point' },
+  { key: 'activitySafetyTraining', label: 'In case the visitor has to perform any activity / task, safety training must be completed and work permit followed' },
+  { key: 'portableToolsInspection', label: 'If carrying any portable tools for the activity / task, complete tool inspection prior to use (connect with the Host for the inspection process)' },
+  { key: 'noHazardousItems', label: 'No hazardous materials, chemicals, sharp-edged objects, matchboxes, cigarettes, etc. are allowed inside the factory — drop them at the main gate' },
 ]
 
 const INDUCTION_QUIZ = [
@@ -834,7 +837,7 @@ export default function VisitorApply() {
                     </div>
                     <div className="mt-3 rounded-lg bg-indigo-50/70 p-2 text-[11px] text-indigo-900 border border-indigo-100 flex items-center gap-1.5">
                       <Info className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
-                      <span>Safety gear will be issued at the gate turnstile prior to plant entry.</span>
+                      <span>Safety gear will be issued at the factory entry prior to the plant visit.</span>
                     </div>
                   </div>
                 </div>
