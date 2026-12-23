@@ -464,6 +464,31 @@ describe('visitors', () => {
 })
 
 describe('masters, reports, dashboards', () => {
+  test('vendor dropdown always receives an array, including for legacy JSON strings', async () => {
+    const branch = { gstin: '27ABCDE1234F1Z5', state: 'Maharashtra' }
+    const { rows: [vendor] } = await ctx.pool.query(
+      "INSERT INTO vendors (code, name) VALUES ('GST-LIST-TEST', 'Test branch vendor') RETURNING id",
+    )
+    try {
+      for (const [stored, expected] of [
+        [[branch], [branch]],
+        [JSON.stringify([branch]), [branch]],
+        ['[]', []],
+        [null, []],
+        ['invalid', []],
+        [{}, []],
+        [[null, {}, branch], [branch]],
+      ]) {
+        await ctx.pool.query('UPDATE vendors SET gstin_list = $1::jsonb WHERE id = $2', [JSON.stringify(stored), vendor.id])
+        const response = await requester.get('/api/v1/masters/vendors?active=true')
+        assert.equal(response.status, 200)
+        assert.deepEqual(response.body.data.find((v) => v.id === vendor.id).gstinList, expected)
+      }
+    } finally {
+      await ctx.pool.query('DELETE FROM vendors WHERE id = $1', [vendor.id])
+    }
+  })
+
   test('GSTIN validated, codes unique, only store/admin can edit', async () => {
     const bad = await store.post('/api/v1/masters/vendors', { code: 'VEN-9', name: 'X', gstin: '123', vendorType: 'Supplier' })
     assert.equal(bad.status, 400)

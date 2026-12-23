@@ -71,9 +71,22 @@ const cfgFor = (kind) => {
   return cfg
 }
 
+// Older imports sometimes stored the JSON array as a string inside JSONB.
+function vendorGstins(value) {
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return []
+    }
+  }
+  return Array.isArray(value) ? value.filter((entry) => typeof entry?.gstin === 'string' && entry.gstin.trim()) : []
+}
+
 const toApi = (cfg, row) => {
   const out = { id: row.id, isActive: row.is_active }
   for (const [k, col] of Object.entries(cfg.columns)) out[k] = row[col]
+  if (cfg === MASTERS.vendors) out.gstinList = vendorGstins(row.gstin_list)
   if (row.parent_contractor_name !== undefined) out.parentContractorName = row.parent_contractor_name
   return out
 }
