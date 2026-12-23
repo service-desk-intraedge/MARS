@@ -48,5 +48,10 @@ test('Railway first login and restart preserve the administrator and permissions
   await api.get('/api/reset-admin-pwd').expect(404)
   const login = await api.post('/api/v1/auth/login').send({ email, password }).expect(200)
   assert.equal(login.body.user.role, 'admin')
-  if (process.env.FRONTEND_DIST) await api.get('/').expect('Content-Type', /html/).expect(200)
+  if (process.env.FRONTEND_DIST) {
+    await api.get('/').expect('Content-Type', /html/).expect('Cache-Control', /no-cache/).expect(200)
+    await api.get('/index.html').expect('Cache-Control', /no-cache/).expect(200)
+    await api.get('/assets/missing-build.js').expect(404)
+    await api.get('/passes/NRGP/new').expect('Content-Type', /html/).expect('Cache-Control', /no-cache/).expect(200)
+  }
 })

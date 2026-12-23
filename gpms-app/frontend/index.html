@@ -8,7 +8,13 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:1.5rem;color:#24334d" role="status">
+        <h1 style="font-size:1.3rem">Loading MARS GPMS</h1>
+        <p>If this message stays visible, reload the page. Contact your support team if it continues.</p>
+        <button type="button" onclick="window.location.reload()">Reload page</button>
+      </main>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

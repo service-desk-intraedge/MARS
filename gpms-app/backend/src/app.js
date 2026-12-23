@@ -54,8 +54,17 @@ export function createApp() {
   // Optional single-server deployment: serve the built frontend from the same origin.
   const dist = path.resolve(process.env.FRONTEND_DIST || '../frontend/dist')
   if (existsSync(path.join(dist, 'index.html'))) {
-    app.use(express.static(dist, { maxAge: '1h', index: false }))
-    app.get(/^(?!\/api).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')))
+    app.use(express.static(dist, {
+      maxAge: '1h', index: false,
+      setHeaders(res, file) {
+        if (path.extname(file) === '.html') res.setHeader('Cache-Control', 'no-cache')
+      },
+    }))
+    app.use('/assets', (_req, _res, next) => next(notFound('Asset not found')))
+    app.get(/^(?!\/api).*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache')
+      res.sendFile(path.join(dist, 'index.html'), { cacheControl: false })
+    })
   }
 
   app.use(errorHandler)
